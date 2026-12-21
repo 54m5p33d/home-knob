@@ -1,7 +1,7 @@
 //go:build windows
 
 // Knob Helper for Windows: a tray app that feeds the desk knob over its USB serial port.
-// Sends CPU / memory / battery / network, the app in front (for the App dial) and the time;
+// Sends CPU / memory / battery / network, the app in front (for the App dial), the next Outlook meeting and the time;
 // opens the knob's settings page, already unlocked, in the default browser.
 // Installs itself per user (no administrator rights): %LOCALAPPDATA%\Programs\Knob Helper, started at sign-in.
 package main
@@ -334,7 +334,7 @@ func knobLoop() {
 			connected = false; setTip(appName + ": looking for the knob")
 			if name := findPort(); name != "" && kn.open(name) {
 				connected = true; setTip(appName + ": knob connected (" + name + ")")
-				kn.send("helper hello"); kn.send(fmt.Sprintf("clock %d", time.Now().Unix())); lastApp = -2
+				kn.send("helper hello"); kn.send(fmt.Sprintf("clock %d", time.Now().Unix())); lastApp = -2; resendMeeting()
 				go readLoop()
 			} else { time.Sleep(3 * time.Second); continue }
 		}
@@ -358,7 +358,8 @@ func readLoop() {
 			if strings.HasPrefix(line, "HELPER web ") {
 				rest := strings.TrimPrefix(line, "HELPER web ")
 				if rest == "offline" { go msgBox("The knob is not on Wi-Fi.\n\nSet up Wi-Fi on the knob first: Settings, Wi-Fi.", 0x40) } else if time.Since(settingsAt) < 20*time.Second { settingsAt = time.Time{}; shellOpen(rest) }
-			} else if line == "HELPER monitor" { shellOpen("taskmgr.exe") }
+			} else if line == "HELPER monitor" { shellOpen("taskmgr.exe")
+			} else if line == "HELPER join" { stateMu.Lock(); u := joinURL; stateMu.Unlock(); if u != "" { shellOpen(u) } }
 		}
 		if len(pending) > 8192 { pending = pending[len(pending)-1024:] }
 	}
@@ -386,6 +387,7 @@ func main() {
 	taskbarMsg, _, _ = pRegisterWindowMessage.Call(uintptr(unsafe.Pointer(u16("TaskbarCreated"))))
 	addTray()
 	go knobLoop()
+	go meetingLoop()
 	var msg struct {
 		hwnd          windows.Handle
 		message       uint32

@@ -77,7 +77,7 @@ A tray app in [`helper-win/`](helper-win/). It's a single program with nothing t
 helper-win/build.sh
 ```
 
-Copy `KnobHelper-x64.exe` (or `-arm64` for ARM laptops) to the PC and run it. It offers to install itself for your user only, in `%LOCALAPPDATA%\Programs\Knob Helper`, and to start when you sign in. It sends CPU, memory, battery and network, and the app in front (so the App dial switches profile by itself). **Knob settings…** in its tray menu opens the knob's settings page, already unlocked. Work computers may block unsigned programs: ask your IT team first.
+Copy `KnobHelper-x64.exe` (or `-arm64` for ARM laptops) to the PC and run it. It offers to install itself for your user only, in `%LOCALAPPDATA%\Programs\Knob Helper`, and to start when you sign in. It sends CPU, memory, battery and network, the app in front (so the App dial switches profile by itself), and your next meeting from classic Outlook, if Outlook is open, with its Teams, Zoom, Meet or Webex link for one-press Join. It reads Outlook through Outlook's own interface and never starts Outlook itself. The new Outlook app has no such interface, so it isn't supported. **Knob settings…** in its tray menu opens the knob's settings page, already unlocked. Work computers may block unsigned programs: ask your IT team first.
 
 ## Architecture
 
