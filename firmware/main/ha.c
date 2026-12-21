@@ -95,7 +95,9 @@ static void handle(const char *m) {
 static void on_ws(void *arg, esp_event_base_t base, int32_t id, void *data) {
     esp_websocket_event_data_t *d = data;
     if (id == WEBSOCKET_EVENT_CONNECTED) snprintf(ha.status, sizeof ha.status, "Signing in");
-    else if (id == WEBSOCKET_EVENT_DISCONNECTED || id == WEBSOCKET_EVENT_ERROR) { if (ha.connected) LOG("home assistant disconnected"); ha.connected = false; if (!bad_token) snprintf(ha.status, sizeof ha.status, "Cannot reach Home Assistant"); }
+    else if (id == WEBSOCKET_EVENT_DISCONNECTED || id == WEBSOCKET_EVENT_ERROR) {
+        static int64_t logged; if (ha.connected || esp_timer_get_time() - logged > 60000000) { logged = esp_timer_get_time();
+            LOG("home assistant %s (socket errno %d, internal free %u)", id == WEBSOCKET_EVENT_ERROR ? "error" : "disconnected", d ? d->error_handle.esp_transport_sock_errno : 0, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL)); } ha.connected = false; if (!bad_token) snprintf(ha.status, sizeof ha.status, "Cannot reach Home Assistant"); }
     else if (id == WEBSOCKET_EVENT_DATA && (d->op_code == 1 || d->op_code == 0) && d->data_len > 0) {   // a message may arrive in pieces
         if (d->payload_offset == 0) rx_len = 0;
         int k = LV_MIN(d->data_len, RX_CAP - 1 - rx_len); if (k > 0) { memcpy(rx + rx_len, d->data_ptr, k); rx_len += k; }
@@ -109,13 +111,17 @@ static void ws_open(void) {
     char u[128]; bool tls = !strncmp(url, "https://", 8); snprintf(u, sizeof u, "%s%s/api/websocket", tls ? "wss://" : "ws://", url + (tls ? 8 : 7));
     esp_websocket_client_config_t c = {.uri = u, .buffer_size = 4096, .task_stack = 6144, .task_prio = 3, .reconnect_timeout_ms = 5000, .network_timeout_ms = 10000, .ping_interval_sec = 20};
     if (tls) c.crt_bundle_attach = esp_crt_bundle_attach;
-    ws = esp_websocket_client_init(&c); if (!ws) return;
+    ws = esp_websocket_client_init(&c); if (!ws) { LOG("home assistant: no memory for the connection"); return; }
     esp_websocket_register_events(ws, WEBSOCKET_EVENT_ANY, on_ws, NULL); esp_websocket_client_start(ws); snprintf(ha.status, sizeof ha.status, "Connecting");
 }
 
 // ---- commands from the knob
 void ha_toggle(int i) { if (q && i >= 0 && i < ha.n) { ha_cmd_t c = {i, 0, false}; xQueueSend(q, &c, 0); } }
 void ha_dim(int i, int pct) { if (q && i >= 0 && i < ha.n) { ha_cmd_t c = {i, pct, true}; xQueueSend(q, &c, 0); } }
+void ha_debug(void) {   // tests: what the link is doing (never prints the token)
+    const char *h = strstr(url, "://"); LOG("ha: configured=%d connected=%d ws=%s status='%s' scheme=%.5s host_len=%d controls=%d bell=%d cam=%d online=%d",
+        ha.configured, ha.connected, ws ? (esp_websocket_client_is_connected(ws) ? "open" : "closed") : "none", ha.status, url, h ? (int)strlen(h + 3) : 0, ha.n, ha.bell_set, ha.cam_set, net.state == NET_ONLINE);
+}
 void ha_ring_test(void) { ha.ring_seq++; want_photo = true; photo_until = NOW() + 40000000; }
 static void call(int i, const char *service, int pct) {
     ha_item_t *it = &ha.it[i]; char dom[24]; strlcpy(dom, it->id, sizeof dom); char *p = strchr(dom, '.'); if (p) *p = 0;
@@ -206,11 +212,29 @@ void ha_pick(const char *const *ids, int n, const char *bell, const char *cam) {
     strlcpy(bell_id, bell && strlen(bell) < 64 ? bell : "", sizeof bell_id); strlcpy(cam_id, cam && strlen(cam) < 64 ? cam : "", sizeof cam_id);
     save(); kinds(); restart = true;
 }
-int ha_entities(char *out, int cap, char *err, size_t n) {
+int ha_entities(char *out, int cap, char *err, size_t n) {   // lines "entity_id|name" for the settings page; works for non-admin users
     if (!ha.configured) { snprintf(err, n, "Connect Home Assistant first"); return -1; }
-    static const char tpl[] = "{\"template\":\"{% for s in states %}{% if s.domain in ['light','switch','scene','script','input_boolean','fan','camera'] or (s.domain in ['binary_sensor','event'] and ('doorbell' in s.entity_id or 'ring' in s.entity_id or s.attributes.device_class == 'doorbell')) %}{{ s.entity_id }}|{{ s.name }}\\n{% endif %}{% endfor %}\"}";
-    http_resp_t r = {.buf = out, .cap = cap}; char u[128]; snprintf(u, sizeof u, "%s/api/template", url); http_conn_t once = {0};
-    bool ok = http_request(&once, "POST", u, tok, tpl, "application/json", &r); if (once.h) esp_http_client_cleanup(once.h);
-    if (!ok || r.status != 200) { snprintf(err, n, ok ? "Home Assistant answered %d" : "Cannot reach Home Assistant", r.status); return -1; }
-    return r.len;
+    size_t big = LV_MIN(heap_caps_get_largest_free_block(MALLOC_CAP_SPIRAM) - 64 * 1024, 2 * 1024 * 1024);
+    http_resp_t r = {.cap = (int)big, .buf = heap_caps_malloc(big, MALLOC_CAP_SPIRAM)}; if (!r.buf) { snprintf(err, n, "Not enough memory on the knob"); return -1; }
+    char u[128]; snprintf(u, sizeof u, "%s/api/states", url); http_conn_t once = {0};
+    bool ok = http_request(&once, "GET", u, tok, NULL, NULL, &r); if (once.h) esp_http_client_cleanup(once.h);
+    LOG("home assistant device list: %d bytes, answer %d", r.len, r.status);
+    if (!ok || r.status != 200) { free(r.buf); snprintf(err, n, !ok ? "Cannot reach Home Assistant" : r.status == 401 ? "Home Assistant did not accept the token" : "Home Assistant answered %d", r.status); return -1; }
+    // A light scan instead of a full JSON parse: each state starts with "entity_id", and its name is the "friendly_name" before the next one.
+    static const char *const doms[] = {"light.", "switch.", "scene.", "script.", "input_boolean.", "fan.", "camera.", "binary_sensor.", "event."};
+    int len = 0; char *p = r.buf, *end = r.buf + r.len;
+    while ((p = strstr(p, "\"entity_id\":\"")) && p < end) {
+        p += 13; char *q = strchr(p, '"'); if (!q) break; char id[64]; int il = LV_MIN((int)(q - p), 63); memcpy(id, p, il); id[il] = 0;
+        char *next = strstr(q, "\"entity_id\":\""); if (!next) next = end; char save = *next; *next = 0;
+        bool want = false; for (int k = 0; k < 9; k++) if (!strncmp(id, doms[k], strlen(doms[k]))) want = true;
+        if (want && (!strncmp(id, "binary_sensor.", 14) || !strncmp(id, "event.", 6)))
+            want = strstr(id, "doorbell") || strstr(id, "ring") || strstr(q, "\"device_class\":\"doorbell\"");
+        if (want) {
+            char name[64] = ""; char *f = strstr(q, "\"friendly_name\":\"");
+            if (f) { f += 17; int k = 0; while (*f && *f != '"' && k < 63) { if (*f == '\\' && f[1]) f++; name[k++] = *f++; } name[k] = 0; }
+            int w = snprintf(out + len, cap - len, "%s|%s\n", id, name[0] ? name : id); if (w > 0 && len + w < cap) len += w;
+        }
+        *next = save; p = next;
+    }
+    free(r.buf); return len;
 }

@@ -156,6 +156,7 @@ $('hafind').addEventListener('click',async()=>{try{const o=Object.assign({'X-Cod
  $('habell').innerHTML=opt(bell,haCur.bell);$('hacam').innerHTML=opt(cam,haCur.cam)}catch(x){toast(x.message)}});
 $('hasave').addEventListener('click',()=>{const c=[...document.querySelectorAll('#hactl input:checked')].map(i=>i.value);if(c.length>8)return toast('Choose up to 8');
  api('/api/ha/choose',{method:'POST',body:JSON.stringify({controls:c,bell:$('habell').value,cam:$('hacam').value})}).then(()=>{toast('Saved');setTimeout(haload,1500)}).catch(x=>toast(x.message))});
+{const m=location.hash.match(/code=(\d{6})/);if(m){code=m[1];try{sessionStorage.setItem('knobcode',code)}catch(x){}history.replaceState(null,'',location.pathname)}}
 load();spload();haload();setInterval(()=>{if(!$('all').hidden)api('/api/state').then(s=>{$('wstate').textContent||fill(s)}).catch(()=>{})},20000);
 }
 </script></body></html>

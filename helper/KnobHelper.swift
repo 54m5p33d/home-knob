@@ -6,6 +6,7 @@ import EventKit
 import IOKit
 import IOKit.serial
 import IOKit.ps
+import ServiceManagement
 
 // ---- the knob's serial port (USB vendor 0x303A, product 0x4005)
 final class Port {
@@ -157,13 +158,19 @@ final class Helper: NSObject, NSApplicationDelegate {
     var statusLine = NSMenuItem(title: "Looking for the knob…", action: nil, keyEquivalent: "")
     var eventLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     var lastEvent = ""
+    let loginItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
+    var settingsAsked: Date?
 
     func applicationDidFinishLaunching(_ n: Notification) {
+        if offerMove() { return }
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.button?.image = NSImage(systemSymbolName: "dial.medium", accessibilityDescription: "Knob Helper") ?? NSImage(systemSymbolName: "circle", accessibilityDescription: nil)
         let m = NSMenu()
         m.addItem(statusLine); m.addItem(eventLine)
         m.addItem(.separator())
+        m.addItem(NSMenuItem(title: "Open knob settings…", action: #selector(openSettings), keyEquivalent: ","))
+        m.addItem(.separator())
+        if #available(macOS 13.0, *) { loginItem.target = self; loginItem.action = #selector(toggleLogin); m.addItem(loginItem); updateLoginItem() }
         m.addItem(NSMenuItem(title: "Allow calendar access…", action: #selector(askCalendar), keyEquivalent: ""))
         m.addItem(NSMenuItem(title: "Quit Knob Helper", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
         item.menu = m
@@ -196,6 +203,11 @@ final class Helper: NSObject, NSApplicationDelegate {
     func received(_ line: String) {
         guard line.hasPrefix("HELPER ") else { return }   // everything else is the knob's own log
         if line == "HELPER join", let u = cal.joinURL { NSWorkspace.shared.open(u) }
+        if line.hasPrefix("HELPER web ") {   // the knob turned its settings page on; the code is in the part of the address browsers never send
+            let rest = String(line.dropFirst(11))
+            if rest == "offline" { alert("The knob is not on Wi-Fi", "Set up Wi-Fi on the knob first: Settings, Wi-Fi.") }
+            else if let u = URL(string: rest), settingsAsked.map({ Date().timeIntervalSince($0) < 20 }) == true { settingsAsked = nil; NSWorkspace.shared.open(u) }
+        }
         if line == "HELPER monitor" { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")) }
     }
     func sendStats() { guard port.isOpen else { return }; let n = stats.network(); port.send("stat \(stats.cpu()) \(stats.memory()) \(stats.battery()) \(n.0) \(n.1)") }
@@ -210,6 +222,39 @@ final class Helper: NSObject, NSApplicationDelegate {
         } else { eventLine.isHidden = !cal.allowed; eventLine.title = "Nothing more today" }
         if !cal.allowed { eventLine.title = "Calendar not allowed"; eventLine.isHidden = false }
         if force || msg != lastEvent { lastEvent = msg; port.send(msg) }
+    }
+    @objc func openSettings() {
+        guard port.isOpen else { alert("The knob is not connected", "Plug the knob into this Mac with its USB cable."); return }
+        settingsAsked = Date(); port.send("web open")
+    }
+    func alert(_ title: String, _ text: String) {
+        NSApp.activate(ignoringOtherApps: true); let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal()
+    }
+    @available(macOS 13.0, *) func updateLoginItem() { loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off }
+    @objc func toggleLogin() {
+        guard #available(macOS 13.0, *) else { return }
+        do { if SMAppService.mainApp.status == .enabled { try SMAppService.mainApp.unregister() } else { try SMAppService.mainApp.register() } }
+        catch { alert("Could not change Start at login", error.localizedDescription) }
+        updateLoginItem()
+    }
+    // Run from a download or build folder: offer to move into the user's own Applications folder (no admin needed), then start from there.
+    func offerMove() -> Bool {
+        let here = Bundle.main.bundleURL, home = FileManager.default.homeDirectoryForCurrentUser
+        let apps = home.appendingPathComponent("Applications"), dest = apps.appendingPathComponent(here.lastPathComponent)
+        if here.path.hasPrefix("/Applications/") || here.path.hasPrefix(apps.path + "/") { return false }
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert(); a.messageText = "Move Knob Helper to your Applications folder?"
+        a.informativeText = "It will live in Applications inside your home folder, so it can start at login. No administrator password is needed."
+        a.addButton(withTitle: "Move"); a.addButton(withTitle: "Not now")
+        guard a.runModal() == .alertFirstButtonReturn else { return false }
+        do {
+            try FileManager.default.createDirectory(at: apps, withIntermediateDirectories: true)
+            if FileManager.default.fileExists(atPath: dest.path) { try FileManager.default.removeItem(at: dest) }
+            try FileManager.default.copyItem(at: here, to: dest)
+            let p = Process(); p.executableURL = URL(fileURLWithPath: "/usr/bin/open"); p.arguments = ["-n", dest.path]; try p.run()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
+            return true
+        } catch { alert("Could not move Knob Helper", error.localizedDescription); return false }
     }
     @objc func calendarChanged() { sendEvent(force: false) }
     @objc func askCalendar() {

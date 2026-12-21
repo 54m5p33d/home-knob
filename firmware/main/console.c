@@ -29,6 +29,8 @@ static void run(char *s) {
     else if (sscanf(s, "solo %d", &a) == 1) solo_until = esp_timer_get_time() + a * 1000000LL;
     else if (!strcmp(s, "click")) input_push((ev_t){EV_CLICK});
     else if (!strcmp(s, "hold")) input_push((ev_t){EV_HOLD});
+    else if (!strcmp(s, "web open")) web_request = true;   // from Knob Helper
+    else if (!strcmp(s, "ha")) ha_debug();
     else if (!strcmp(s, "ring")) ha_ring_test();   // tests: a doorbell press
     else if (!strncmp(s, "helper ", 7) || !strncmp(s, "clock ", 6) || !strncmp(s, "stat ", 5) || !strncmp(s, "evt ", 4) || !strncmp(s, "app ", 4)) helper_line(s);
     else if (sscanf(s, "sleep %d %d %d %d", &a, &b, &c, &d) == 4) {   // tests: dim, off (minutes), night on/off, night mode 0 dim / 1 off
@@ -52,7 +54,7 @@ static void shot(void) {
     console_quiet = false; esp_log_level_set("*", ESP_LOG_WARN);
 }
 static char line[96]; static int len;
-helper_t helper;
+helper_t helper; volatile bool web_request;
 static void helper_line(const char *s) {   // from Knob Helper on the Mac
     int a, b, c, j, n = 0; long long st, en; helper.seen = esp_timer_get_time();
     if (sscanf(s, "clock %lld", &st) == 1 && st > 1700000000) { struct timeval v = {.tv_sec = st}; settimeofday(&v, NULL); }

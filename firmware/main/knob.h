@@ -56,7 +56,8 @@ extern volatile bool bell_visible;
 void ha_start(void);
 void ha_toggle(int i);
 void ha_dim(int i, int pct);
-void ha_ring_test(void);   // tests: behave as if the doorbell was pressed
+void ha_ring_test(void);
+void ha_debug(void);   // tests: behave as if the doorbell was pressed
 // for the settings page
 void ha_describe(void *cjson_object);
 bool ha_setup(const char *url, const char *token, char *err, size_t n);
@@ -126,7 +127,8 @@ extern helper_t helper;
 
 // console.c: time setting, simulated input and screenshots over USB
 void console_start(bool usb_serial_jtag);
-extern volatile int open_request;   // tests: open a screen directly (Home=5, clock=6, round clock=7)
+extern volatile int open_request;
+extern volatile bool web_request;   // Knob Helper: open the settings page   // tests: open a screen directly (Home=5, clock=6, round clock=7)
 void console_feed(const uint8_t *b, size_t n);
 
 // usb.c: computer control

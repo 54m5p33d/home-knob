@@ -617,8 +617,8 @@ static bool wx_tap(int x, int y) { return false; }
 static lv_obj_t *z_grp, *z_name, *z_state, *z_btn, *z_g, *z_arc, *z_hint, *z_msg, *z_dot[HA_MAX], *z_dots; static int64_t z_ran_until;
 static void smart_build(lv_obj_t *s) {
     lv_obj_set_style_bg_color(s, C(BG), 0); z_arc = rim(s, 0x2A2418, LAMP, 10, false); z_grp = group(s);
-    z_name = text(z_grp, &h34, 0xFFFFFF, -104); lv_label_set_long_mode(z_name, LV_LABEL_LONG_DOT); lv_obj_set_width(z_name, 340); lv_obj_align(z_name, LV_ALIGN_CENTER, 0, -104);
-    z_state = text(z_grp, &c20, TXT2, -66); z_btn = disc(z_grp, 140, RAISED, 0, 36); z_g = icon(z_btn, &ic_bulb, TXT2); lv_image_set_scale(z_g, 360);
+    z_name = text(z_grp, &h28, 0xFFFFFF, 0); lv_label_set_long_mode(z_name, LV_LABEL_LONG_DOT); lv_obj_set_size(z_name, 330, 2 * lv_font_get_line_height(&h28)); lv_obj_align(z_name, LV_ALIGN_BOTTOM_MID, 0, -(240 + 72));   // up to two lines, ending above the state
+    lv_obj_set_style_text_align(z_name, LV_TEXT_ALIGN_CENTER, 0); z_state = text(z_grp, &c20, TXT2, -54); z_btn = disc(z_grp, 140, RAISED, 0, 36); z_g = icon(z_btn, &ic_bulb, TXT2); lv_image_set_scale(z_g, 360);
     z_hint = text(z_grp, &c20, TXT3, 140); z_msg = text(s, &l26, TXT2, 0); lv_obj_set_style_text_line_space(z_msg, 6, 0);
     z_dots = pills(s, z_dot, HA_MAX, 186);
 }
@@ -1057,6 +1057,11 @@ static void sleep_tick(int64_t quiet) {
 
 static void tick(void) {
     net_tick(); backlight_step();
+    if (web_request) {   // Knob Helper asked to open the settings page: turn it on and hand back its address with the code
+        web_request = false;
+        if (net.state == NET_ONLINE) { net_web(true); if (net.web && !console_quiet) { printf("HELPER web http://%s/#code=%s\n", net.ip, net.code); fflush(stdout); } }
+        else if (!console_quiet) { printf("HELPER web offline\n"); fflush(stdout); }
+    }
     if (cfg_web_pending) {   // changes from the settings page
         cfg_web_pending = false; int prof = cfg.profile; cfg = cfg_web; cfg.profile = prof; cfg.screens |= 1 << A_SET; slp = slp_web;
         if (pw == AWAKE) backlight_to(cfg.bright, 200); setenv("TZ", cfg.tz, 1); tzset(); cfg_save(); app[cur].refresh(); if (cur == A_HOME) lv_obj_invalidate(scr[A_HOME]);

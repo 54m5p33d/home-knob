@@ -55,7 +55,7 @@ A small menu-bar app in [`helper/`](helper/), built as one universal app for Int
 helper/build.sh
 ```
 
-Move `helper/build/Knob Helper.app` to Applications and open it. Allow calendar access when asked. It finds the knob on USB by itself and needs no admin rights. Meeting links are read from the event's URL, location or notes, and the helper opens them only when you press Join on the knob.
+Open `helper/build/Knob Helper.app`. It offers to move itself into the Applications folder in your home folder (no admin password). Allow calendar access when asked, and switch on **Start at login** in its menu. **Open knob settings…** turns on the knob's settings page and opens it already unlocked. It finds the knob on USB by itself and needs no admin rights. Meeting links are read from the event's URL, location or notes, and the helper opens them only when you press Join on the knob.
 
 ## Hardware
 
