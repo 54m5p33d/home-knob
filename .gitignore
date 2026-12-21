@@ -17,3 +17,4 @@ __pycache__/
 .idea/
 # Screenshots taken with the test tool
 shots/
+/helper/build/

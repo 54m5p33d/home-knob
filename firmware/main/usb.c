@@ -37,6 +37,8 @@ static QueueHandle_t q;
 static RTC_NOINIT_ATTR uint32_t boot_mode;
 static bool hid_on;
 bool usb_active(void) { return hid_on; }
+volatile bool usb_test_standalone;
+bool usb_host_awake(void) { return !usb_test_standalone && hid_on && tud_mounted() && !tud_suspended(); }
 bool usb_suspended(void) { return hid_on && tud_mounted() && tud_suspended(); }
 
 static bool wait_ready(void) { for (int i = 0; i < 40; i++) { if (tud_mounted() && tud_hid_ready()) return true; vTaskDelay(1); } return false; }

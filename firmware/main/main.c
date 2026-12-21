@@ -16,7 +16,7 @@
 #include "knob.h"
 #include "icons.h"
 
-#define VERSION "0.7"
+#define VERSION "0.9"
 #ifndef FORCE_PROGRAMMING
 #define FORCE_PROGRAMMING 0
 #endif
@@ -36,7 +36,7 @@
 #define NOW() esp_timer_get_time()
 #define SEC 1000000LL
 
-enum { A_MUSIC, A_DIAL, A_TIMER, A_CALL, A_SET, A_WX, A_SMART, APPS, A_HOME = APPS, A_ALERT, A_SETUP, A_BELL, SCREENS };
+enum { A_MUSIC, A_DIAL, A_TIMER, A_CALL, A_SET, A_WX, A_SMART, A_PC, APPS, A_HOME = APPS, A_ALERT, A_SETUP, A_BELL, SCREENS };
 typedef struct {
     const char *name; const lv_image_dsc_t *icon;
     void (*build)(lv_obj_t *s); void (*refresh)(void);
@@ -52,11 +52,11 @@ static int cur = A_HOME;
 static struct {
     bool idle; int sel;                                  // Home
     int left_ms, total_ms; bool run; int64_t end;        // Timer
-    int set_page, tool, call_page, wx_page, sleep_edit, ha_page; bool set_edit; int64_t note_until, leave_armed; char note[32];
+    int set_page, tool, call_page, wx_page, sleep_edit, ha_page, pc_page; bool set_edit; int64_t note_until, leave_armed; char note[32];
 } st = {.sel = A_TIMER, .left_ms = 25 * 60000, .total_ms = 25 * 60000};
 static int64_t save_at;
 cfg_t cfg = {.bright = 70, .screens = 31, .tz = "CET-1CEST,M3.5.0,M10.5.0/3"}, cfg_web; volatile bool cfg_web_pending;
-const char *const app_names[] = {"Music", "App dial", "Timer", "Call", "Settings", "Weather", "Smart home"};
+const char *const app_names[] = {"Music", "App dial", "Timer", "Call", "Settings", "Weather", "Smart home", "Computer"};
 const char *const knob_version = VERSION;
 #define SKY 0x78C8F0
 static void cfg_load(void) {
@@ -67,6 +67,7 @@ static void cfg_load(void) {
 }
 static void cfg_migrate(void) {   // 0.5 adds Weather: show it once, then respect the choice
     nvs_handle_t h; if (nvs_open("knob", NVS_READWRITE, &h)) return; int32_t v; if (nvs_get_i32(h, "wx_added", &v)) { cfg.screens |= 1 << A_WX; nvs_set_i32(h, "wx_added", 1); nvs_set_blob(h, "cfg", &cfg, sizeof cfg); nvs_commit(h); }
+    if (nvs_get_i32(h, "pc_added", &v)) { cfg.screens |= 1 << A_PC; nvs_set_i32(h, "pc_added", 1); nvs_set_blob(h, "cfg", &cfg, sizeof cfg); nvs_commit(h); }   // 0.8 adds Computer
     if (nvs_get_i32(h, "ha_added", &v)) { cfg.screens |= 1 << A_SMART; nvs_set_i32(h, "ha_added", 1); nvs_set_blob(h, "cfg", &cfg, sizeof cfg); nvs_commit(h); }   // 0.7 adds Smart home
     nvs_close(h);
 }
@@ -167,7 +168,7 @@ static void frame_anim(mix_t m, int from, int to, int cx, int cy, int dur) {
     }
     LOG("transition drew %d of %lu frames in %lld ms", n, (unsigned long)(dstat.frames - f0), (NOW() - t0) / 1000);
 }
-static const int ring_order[APPS] = {A_MUSIC, A_WX, A_SMART, A_DIAL, A_TIMER, A_CALL, A_SET};
+static const int ring_order[APPS] = {A_MUSIC, A_WX, A_PC, A_SMART, A_DIAL, A_TIMER, A_CALL, A_SET};
 static int shown_apps(int *l) { int n = 0; for (int k = 0; k < APPS; k++) { int i = ring_order[k]; if (cfg.screens >> i & 1) l[n++] = i; } return n; }
 static int slot(int app, int *n) { int l[APPS]; *n = shown_apps(l); for (int i = 0; i < *n; i++) if (l[i] == app) return i; return -1; }
 static void icon_pos(int app, int *x, int *y) {
@@ -225,7 +226,8 @@ static void drag(int x0, int dx) {   // the next page follows the finger, and ke
 
 // ---- Home: ring of screens, or just the clock
 #define LAMP 0xFFC870
-static const uint32_t accent[APPS] = {PEACH, BLUE, EMBER, GREEN, 0xFFFFFF, SKY, LAMP};
+#define IRIS 0xA8B0FF
+static const uint32_t accent[APPS] = {PEACH, BLUE, EMBER, GREEN, 0xFFFFFF, SKY, LAMP, IRIS};
 static lv_obj_t *h_ring, *h_dig, *h_ana, *h_glyph[APPS], *h_sel, *h_selg, *h_mark, *h_time, *h_name, *h_date, *h_info;
 static lv_obj_t *a_wx, *a_wic, *a_wt, *a_whl, *a_wrain, *c_time, *c_date, *c_foot, *c_wic, *c_tick, *a_foot, *hand_h, *hand_m, *hand_s;
 static lv_point_precise_t ph[2], pm[2], ps[2], pt[2];
@@ -321,6 +323,7 @@ static void home_info(int i, char *n, size_t z, const char *f) {
     else if (i == A_DIAL) snprintf(n, z, "%s", profiles[cfg.profile]);
     else if (i == A_MUSIC) strlcpy(n, spotify.linked && spotify.active ? spotify.title : "Play, pause, volume", z);
     else if (i == A_WX) snprintf(n, z, weather.valid ? "%s, %d°" : "Set a place on the settings page", weather_text(weather.code), weather.temp);
+    else if (i == A_PC) { if (!HELPER_ON()) snprintf(n, z, "Needs Knob Helper on your Mac"); else if (helper.has_evt) strlcpy(n, helper.title, z); else snprintf(n, z, "No more meetings today"); }
     else if (i == A_SMART) { int on = 0; for (int k = 0; k < ha.n; k++) on += ha.it[k].on && ha.it[k].kind != HA_SCENE && ha.it[k].kind != HA_SCRIPT;
         if (!ha.configured) snprintf(n, z, "Set up on the settings page"); else if (!ha.connected) strlcpy(n, ha.status, z); else if (on) snprintf(n, z, "%d on", on); else snprintf(n, z, "All off"); }
     else snprintf(n, z, "Teams controls");
@@ -671,6 +674,53 @@ static void bell_refresh(void) {
 static void bell_press(void) { bell_visible = false; show(bell_back); }
 static bool bell_tap(int x, int y) { bell_press(); return true; }
 
+// ---- Computer: the next meeting with Join, and the Mac's CPU, memory and battery (from Knob Helper)
+static lv_obj_t *p_pg[2], *p_msg, *p_dot[2], *p_dots, *p_title, *p_when, *p_count, *p_join, *p_jlab, *p_arc[3], *p_val[3], *p_lab[3]; static int64_t p_join_until;
+static void pc_build(lv_obj_t *s) {
+    lv_obj_set_style_bg_color(s, C(BG), 0); for (int i = 0; i < 2; i++) p_pg[i] = group(s);
+    lv_obj_t *p = p_pg[0]; put(text(p, &c20, TXT3, -150), "Next meeting");
+    p_title = text(p, &h28, 0xFFFFFF, -100); lv_obj_set_width(p_title, 330); lv_label_set_long_mode(p_title, LV_LABEL_LONG_DOT); lv_obj_set_height(p_title, 2 * lv_font_get_line_height(&h28)); lv_obj_align(p_title, LV_ALIGN_CENTER, 0, -92);
+    p_when = text(p, &c20, TXT2, -34); p_count = text(p, &l26, IRIS, 4);
+    lv_obj_t *g; p_join = round_button(p, 96, GREEN, &ic_camera, 86, &g); p_jlab = text(p, &c20, TXT2, 150);
+    p = p_pg[1]; put(text(p, &c20, TXT3, -150), "This Mac"); static const char *const lab[] = {"CPU", "Memory", "Battery"};
+    for (int i = 0; i < 3; i++) {
+        p_arc[i] = lv_arc_create(p); lv_obj_set_size(p_arc[i], 120, 120); lv_obj_align(p_arc[i], LV_ALIGN_CENTER, (i - 1) * 132, -10); lv_obj_remove_style(p_arc[i], NULL, LV_PART_KNOB); lv_obj_remove_flag(p_arc[i], LV_OBJ_FLAG_CLICKABLE);
+        lv_arc_set_rotation(p_arc[i], 135); lv_arc_set_bg_angles(p_arc[i], 0, 270); lv_arc_set_range(p_arc[i], 0, 100);
+        lv_obj_set_style_arc_width(p_arc[i], 8, LV_PART_MAIN); lv_obj_set_style_arc_width(p_arc[i], 8, LV_PART_INDICATOR); lv_obj_set_style_arc_color(p_arc[i], C(TRACK), LV_PART_MAIN); lv_obj_set_style_arc_color(p_arc[i], C(IRIS), LV_PART_INDICATOR);
+        p_val[i] = text(p, &l26, 0xFFFFFF, -10); lv_obj_align(p_val[i], LV_ALIGN_CENTER, (i - 1) * 132, -10); p_lab[i] = text(p, &c20, TXT3, 66); lv_obj_align(p_lab[i], LV_ALIGN_CENTER, (i - 1) * 132, 66); put(p_lab[i], lab[i]);
+    }
+    p_msg = text(s, &l26, TXT2, 0); lv_obj_set_style_text_line_space(p_msg, 6, 0); p_dots = pills(s, p_dot, 2, 186);
+}
+static void pc_refresh(void) {
+    bool on = HELPER_ON(); vis(p_msg, !on); for (int i = 0; i < 2; i++) vis(p_pg[i], on && st.pc_page == i); vis(p_dots, on); dots(p_dot, 2, st.pc_page);
+    if (!on) { put(p_msg, "Install Knob Helper\non your Mac"); return; }
+    char b[64];
+    if (st.pc_page == 0) {
+        bool has = helper.has_evt; vis(p_join, has && helper.join); vis(p_when, has); vis(p_count, has);
+        if (!has) { put(p_title, "No more meetings today"); put(p_jlab, ""); return; }
+        put(p_title, helper.title);
+        time_t a = helper.ev_start, z = helper.ev_end; struct tm la, lz; localtime_r(&a, &la); localtime_r(&z, &lz); char x[8], y[8]; strftime(x, sizeof x, "%H:%M", &la); strftime(y, sizeof y, "%H:%M", &lz);
+        snprintf(b, sizeof b, "%s–%s", x, y); put(p_when, b);
+        int64_t now = time(NULL); long m = (long)((helper.ev_start - now + 59) / 60), left = (long)((helper.ev_end - now + 59) / 60);
+        if (now >= helper.ev_start) snprintf(b, sizeof b, "Now  ·  %ld min left", left); else if (m >= 120) snprintf(b, sizeof b, "In %ld h %ld min", m / 60, m % 60); else snprintf(b, sizeof b, "In %ld min", m);
+        put(p_count, b);
+        lv_obj_set_style_text_color(p_count, C(now >= helper.ev_start - 120 ? GREEN : IRIS), 0);
+        put(p_jlab, !helper.join ? "No meeting link" : NOW() < p_join_until ? "Opening on your Mac" : "Press to join");
+    } else {
+        int v[3] = {helper.cpu, helper.mem, helper.bat};
+        for (int i = 0; i < 3; i++) { bool ok = v[i] >= 0; if (ok) snprintf(b, sizeof b, "%d%%", v[i]); put(p_val[i], ok ? b : "–"); arc_to(p_arc[i], ok ? v[i] : 0, cur == A_PC);
+            lv_obj_set_style_arc_color(p_arc[i], C(i < 2 && v[i] >= 85 ? EMBER : i == 2 && ok && v[i] <= 15 ? RED : IRIS), LV_PART_INDICATOR); }
+        put(p_lab[2], helper.bat >= 0 ? "Battery" : "No battery");
+    }
+}
+static void pc_turn(int d) { page(d > 0 ? 1 : -1); }
+static void pc_press(void) {
+    if (st.pc_page != 0 || !HELPER_ON() || !helper.has_evt || !helper.join) return;
+    if (!console_quiet) { printf("HELPER join\n"); fflush(stdout); } p_join_until = NOW() + 3 * SEC; LOG("join sent to the Mac"); pc_refresh();
+}
+static bool pc_page(int d) { int p = st.pc_page + d; if (p < 0 || p > 1 || !HELPER_ON()) return false; st.pc_page = p; return true; }
+static bool pc_tap(int x, int y) { if (st.pc_page != 0 || !in(x, y, 240, 326, 64)) return false; pc_press(); return true; }
+
 // ---- App dial: one profile per kind of app, swipe between its tools
 typedef enum { T_SCROLL, T_ZOOM, T_TABS, T_UNDO, T_BRUSH, T_FRAMES } tool_t;
 static const tool_t tools[4][3] = {{T_SCROLL, T_ZOOM, T_TABS}, {T_BRUSH, T_ZOOM, T_UNDO}, {T_FRAMES, T_ZOOM, T_UNDO}, {T_SCROLL, T_UNDO, T_ZOOM}};
@@ -826,7 +876,7 @@ static void set_refresh(void) {
             else if (!slp.night) snprintf(v, sizeof v, "off"); else { char x[8], y[8]; hhmm(x, sizeof x, slp.nstart); hhmm(y, sizeof y, slp.nend); snprintf(v, sizeof v, "%s–%s, %s", x, y, slp.nmode ? "screen off" : "dim"); }
             snprintf(b, sizeof b, "%s  %s", lab[i], v); put(s_sl[i], b); lv_obj_set_style_text_color(s_sl[i], C(st.sleep_edit == i + 1 ? EMBER : st.sleep_edit ? TXT3 : 0xFFFFFF), 0);
         }
-        put(s_shint, st.sleep_edit ? "Turn to change, press for the next" : "Press to change. Night hours: settings page");
+        put(s_shint, st.sleep_edit ? "Turn to change, press for the next" : "At a computer it stays on and only dims");
     }
     put(s_face, cfg.face ? "Round" : "Digital"); put(s_os, cfg.os ? "Windows" : "Mac"); put(s_prog, NOW() < prog_armed ? "Press again" : "Restart");
     if (st.set_page == P_ABOUT) { snprintf(b, sizeof b, "Version " VERSION "\nOn for %lld min\nUSB: %s\nWi-Fi: %s", NOW() / (60 * SEC), usb_active() ? "computer control" : "programming mode", net.state == NET_ONLINE ? net.ip : "Wi-Fi offline"); put(s_about, b); }
@@ -892,6 +942,7 @@ static const app_t app[SCREENS] = {
     [A_HOME] = {"Home", NULL, home_build, home_refresh, home_turn, home_press, home_page, home_tap},
     [A_ALERT] = {"Alert", NULL, alert_build, alert_refresh, NULL, alert_press, NULL, alert_tap},
     [A_SETUP] = {"Wi-Fi setup", NULL, setup_build, setup_refresh, NULL, setup_press, NULL, setup_tap},
+    [A_PC] = {"Computer", &ic_laptop, pc_build, pc_refresh, pc_turn, pc_press, pc_page, pc_tap},
     [A_SMART] = {"Smart home", &ic_house, smart_build, smart_refresh, smart_turn, smart_press, smart_page, smart_tap},
     [A_BELL] = {"Doorbell", NULL, bell_build, bell_refresh, NULL, bell_press, NULL, bell_tap},
 };
@@ -901,7 +952,7 @@ static void go_home(void) { if (cur == A_BELL) bell_visible = false; if (cur == 
 static lv_obj_t *pressed;
 static lv_obj_t *primary(void) {
     switch (cur) {
-    case A_TIMER: return t_btn; case A_CALL: return k_btn; case A_SMART: return ha.n ? z_btn : NULL;
+    case A_TIMER: return t_btn; case A_CALL: return k_btn; case A_SMART: return ha.n ? z_btn : NULL; case A_PC: return st.pc_page == 0 && helper.has_evt && helper.join ? p_join : NULL;
     case A_MUSIC: return !sp_on() ? m_btn : spotify.active ? NULL : m_edisc;
     case A_HOME: return st.idle ? NULL : h_sel; default: return NULL;
     }
@@ -944,8 +995,9 @@ static void power(int to) {
     if (to == OFF) backlight_to(0, 250);
     else {
         if (from == OFF) { display_pause(false); app[cur].refresh(); lv_refr_now(NULL); }
-        backlight_to(to == DIMMED ? LV_MAX(cfg.bright * .15f, 1.5f) : cfg.bright, to == DIMMED && from == AWAKE ? 400 : 120);
-        if (to == DIMMED && cur != A_ALERT && cur != A_SETUP) { if (cur == A_HOME) home_mode(true); else { st.idle = true; show(A_HOME); } }
+        bool pc = usb_host_awake();   // at a computer the screen you left stays, only darker; standalone it becomes the idle clock
+        backlight_to(to == DIMMED ? LV_MAX(cfg.bright * (pc ? .3f : .15f), 1.5f) : cfg.bright, to == DIMMED && from == AWAKE ? 400 : 120);
+        if (to == DIMMED && !pc && cur != A_ALERT && cur != A_SETUP) { if (cur == A_HOME) home_mode(true); else { st.idle = true; show(A_HOME); } }
     }
     LOG("screen %s", to == AWAKE ? "awake" : to == DIMMED ? "dimmed" : "off");
 }
@@ -958,7 +1010,7 @@ static void sleep_tick(int64_t quiet) {
     else {
         if (dim > 0 && quiet > dim) want = DIMMED;
         if (night_now() && quiet > (dim > 0 ? dim : 60 * SEC)) want = slp.nmode ? OFF : DIMMED;
-        if (off > 0 && quiet > off) want = OFF;
+        if (off > 0 && quiet > off && !usb_host_awake()) want = OFF;   // at an awake computer, the computer's own sleep switches it off
         if (st.run && want == OFF) want = DIMMED;   // a running timer stays readable
     }
     if (want > pw) power(want);   // only deeper here: waking is for input, alerts and the computer
@@ -984,12 +1036,21 @@ static void tick(void) {
     if (st.run && timer_left() <= 0 && cur != A_ALERT && quiet > 3 * SEC && !finger.on && !button_down) {
         st.run = false; st.left_ms = st.total_ms; back_to = cur; alert_at = NOW(); power(AWAKE); show(A_ALERT); LOG("timer done");
     }
+    static uint32_t app_seen; if (helper.app_seq != app_seen) {   // the app in front picks the App dial profile
+        app_seen = helper.app_seq; if (cfg.profile != helper.app) { cfg.profile = helper.app; st.tool = 0; if (cur == A_DIAL) app[cur].refresh(); }
+    }
+    static int64_t warned; if (helper.has_evt && HELPER_ON() && clock_set()) {   // a minute before a meeting: wake and show it
+        int64_t until = helper.ev_start - time(NULL);
+        if (until > 0 && until <= 60 && warned != helper.ev_start && cur != A_BELL && cur != A_ALERT && cur != A_SETUP) {
+            warned = helper.ev_start; st.pc_page = 0; power(AWAKE); last_input = NOW(); if (cur != A_PC) show(A_PC); LOG("meeting soon");
+        }
+    }
     static uint32_t rings; if (ha.ring_seq != rings) {   // doorbell: wake and show who is there
         rings = ha.ring_seq; if (cur != A_BELL) bell_back = cur; bell_at = NOW(); bell_visible = true; power(AWAKE); last_input = NOW(); show(A_BELL); LOG("doorbell shown");
     }
     if (cur == A_BELL) { if (NOW() - bell_at > 60 * SEC && quiet > 20 * SEC) bell_press(); }
     else if (cur == A_HOME && !st.idle && quiet > 15 * SEC) home_mode(true);
-    else if (cur != A_HOME && !(cur == A_TIMER && st.run) && quiet > 60 * SEC) { st.idle = true; show(A_HOME); }
+    else if (cur != A_HOME && !(cur == A_TIMER && st.run) && quiet > 60 * SEC && !usb_host_awake()) { st.idle = true; show(A_HOME); }   // standalone only: at a computer the screen you left stays
     sleep_tick(quiet);
     static int64_t next; if (t >= next && pw != OFF) { next = t + 200000; if (cur != A_ALERT) app[cur].refresh(); }
     if (save_at && t > save_at) { save_at = 0; cfg_save(); }

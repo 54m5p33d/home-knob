@@ -29,6 +29,7 @@ extern const lv_image_dsc_t ic_bulb;
 extern const lv_image_dsc_t ic_power;
 extern const lv_image_dsc_t ic_spark;
 extern const lv_image_dsc_t ic_bell;
+extern const lv_image_dsc_t ic_laptop;
 extern const lv_image_dsc_t ic_check;
 LV_FONT_DECLARE(c20);
 LV_FONT_DECLARE(l26);

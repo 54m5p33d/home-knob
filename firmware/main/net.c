@@ -137,7 +137,7 @@ static esp_err_t settings(httpd_req_t *r) {
     cfg_t c = cfg; cJSON *v;
 #define NUM(k, f, lo, hi) if ((v = cJSON_GetObjectItem(j, k)) && cJSON_IsNumber(v) && v->valuedouble >= lo && v->valuedouble <= hi) c.f = v->valuedouble
 #define STR(k, f) if ((v = cJSON_GetObjectItem(j, k)) && cJSON_IsString(v) && strlen(v->valuestring) < sizeof c.f) strcpy(c.f, v->valuestring)
-    NUM("bright", bright, 4, 100); NUM("face", face, 0, 1); NUM("os", os, 0, 1); NUM("screens", screens, 1, 127); NUM("lat", lat, -90, 90); NUM("lon", lon, -180, 180);
+    NUM("bright", bright, 4, 100); NUM("face", face, 0, 1); NUM("os", os, 0, 1); NUM("screens", screens, 1, 255); NUM("lat", lat, -90, 90); NUM("lon", lon, -180, 180);
     STR("tz", tz); STR("tzname", tzname); STR("place", place);
     sleep_cfg_t z = slp;
 #define SNUM(k, f, lo, hi) if ((v = cJSON_GetObjectItem(j, k)) && cJSON_IsNumber(v) && v->valuedouble >= lo && v->valuedouble <= hi) z.f = v->valuedouble

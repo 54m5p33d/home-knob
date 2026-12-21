@@ -2,6 +2,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include "lvgl.h"
+#include "esp_timer.h"
 #define W 480
 #define H 480
 extern volatile bool console_quiet;   // true while a screenshot streams, so log lines cannot break it
@@ -117,6 +118,11 @@ void input_push(ev_t e);
 void input_flush(void);
 bool input_more_turns(int *d);   // add turns already waiting, so a fast spin draws once
 
+// The Mac helper (Knob Helper), over the USB serial port: next meeting, stats, the app in front
+typedef struct { volatile int64_t seen; int cpu, mem, bat; bool has_evt, join; int64_t ev_start, ev_end; char title[84]; int app; uint32_t app_seq, evt_seq; } helper_t;
+extern helper_t helper;
+#define HELPER_ON() (helper.seen && esp_timer_get_time() - helper.seen < 15000000)
+
 // console.c: time setting, simulated input and screenshots over USB
 void console_start(bool usb_serial_jtag);
 extern volatile int open_request;   // tests: open a screen directly (Home=5, clock=6, round clock=7)
@@ -125,7 +131,9 @@ void console_feed(const uint8_t *b, size_t n);
 // usb.c: computer control
 bool usb_start(bool force_programming);   // false: programming mode, chip's own USB port kept
 bool usb_active(void);
-bool usb_suspended(void);                  // the computer is asleep
+bool usb_suspended(void);
+bool usb_host_awake(void);
+extern volatile bool usb_test_standalone;                 // plugged into a computer that is awake (not just a charger)                  // the computer is asleep
 void usb_key(uint8_t mod, uint8_t key);    // HID keyboard usage, modifier bits
 void usb_media(uint16_t usage);            // consumer control usage
 void usb_scroll(int n);

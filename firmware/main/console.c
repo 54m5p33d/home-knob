@@ -17,6 +17,7 @@ static void fake_touch(int x0, int y0, int x1, int y1, int ms) {
     int n = ms / 10; for (int i = 1; i <= n; i++) { vTaskDelay(pdMS_TO_TICKS(10)); finger.x = x0 + (x1 - x0) * i / n; finger.y = y0 + (y1 - y0) * i / n; finger.on = true; }
     finger.on = false; input_push((ev_t){EV_TOUCH, 0, x1, y1}); finger_simulated = false;
 }
+static void helper_line(const char *s);
 static void run(char *s) {
     int a = 0, b = 0, c = 0, d = 0, e = 0; char tz[48];
     if (sscanf(s, "time %d %47s", &a, tz) == 2) { setenv("TZ", tz, 1); tzset(); struct timeval v = {.tv_sec = a}; settimeofday(&v, NULL); LOG("time set"); }
@@ -29,6 +30,10 @@ static void run(char *s) {
     else if (!strcmp(s, "click")) input_push((ev_t){EV_CLICK});
     else if (!strcmp(s, "hold")) input_push((ev_t){EV_HOLD});
     else if (!strcmp(s, "ring")) ha_ring_test();   // tests: a doorbell press
+    else if (!strncmp(s, "helper ", 7) || !strncmp(s, "clock ", 6) || !strncmp(s, "stat ", 5) || !strncmp(s, "evt ", 4) || !strncmp(s, "app ", 4)) helper_line(s);
+    else if (sscanf(s, "sleep %d %d %d %d", &a, &b, &c, &d) == 4) {   // tests: dim, off (minutes), night on/off, night mode 0 dim / 1 off
+        cfg_web = cfg; slp_web = slp; slp_web.dim = a; slp_web.off = b; slp_web.night = c; slp_web.nmode = d; cfg_web_pending = true; }
+    else if (sscanf(s, "standalone %d", &a) == 1) usb_test_standalone = a;   // tests: behave as if on a charger
     else if (sscanf(s, "drag %d %d %d %d %d", &a, &b, &c, &d, &e) == 5) fake_touch(a, b, c, d, e);
     else if (sscanf(s, "tap %d %d", &a, &b) == 2) fake_touch(a, b, a, b, 60);
     else if (!strcmp(s, "shot")) shot_request = true;
@@ -47,6 +52,15 @@ static void shot(void) {
     console_quiet = false; esp_log_level_set("*", ESP_LOG_WARN);
 }
 static char line[96]; static int len;
+helper_t helper;
+static void helper_line(const char *s) {   // from Knob Helper on the Mac
+    int a, b, c, j, n = 0; long long st, en; helper.seen = esp_timer_get_time();
+    if (sscanf(s, "clock %lld", &st) == 1 && st > 1700000000) { struct timeval v = {.tv_sec = st}; settimeofday(&v, NULL); }
+    else if (sscanf(s, "stat %d %d %d", &a, &b, &c) == 3) { helper.cpu = a; helper.mem = b; helper.bat = c; }
+    else if (!strcmp(s, "evt none")) { helper.has_evt = false; helper.evt_seq++; }
+    else if (sscanf(s, "evt %lld %lld %d %n", &st, &en, &j, &n) == 3 && n) { helper.ev_start = st; helper.ev_end = en; helper.join = j; strlcpy(helper.title, s + n, sizeof helper.title); helper.has_evt = true; helper.evt_seq++; }
+    else if (sscanf(s, "app %d", &a) == 1 && a >= 0 && a < 4) { helper.app = a; helper.app_seq++; }
+}
 void console_feed(const uint8_t *b, size_t n) {
     for (size_t i = 0; i < n; i++) { char ch = b[i]; if (ch == '\n') { line[len] = 0; len = 0; run(line); } else if (len < 95 && ch != '\r') line[len++] = ch; }
 }

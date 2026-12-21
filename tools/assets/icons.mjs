@@ -30,6 +30,7 @@ bulb:`<path d="M-6 8C-6 3-11 0-11-5A11 11 0 0 1 11-5C11 0 6 3 6 8Z" ${s}/><path 
 power:`<path d="M-8-10A13 13 0 1 0 8-10M0-15V-2" ${s}/>`,
 spark:`<path d="M0-15L3-3L15 0L3 3L0 15L-3 3L-15 0L-3-3Z" ${f}/>`,
 bell:`<path d="M-11 8C-8 5-9 0-9-5A9 9 0 0 1 9-5C9 0 8 5 11 8Z" ${s}/><path d="M-4 12A4 4 0 0 0 4 12M0-14V-16" ${s}/>`,
+laptop:`<rect x="-13" y="-12" width="26" height="18" rx="2.5" ${s}/><path d="M-17 11H17" ${s}/>`,
 check:`<path d="M-13 1L-4 10L14-9" ${s} style="stroke-width:3.4"/>`};
 let out='// Generated icons: 8-bit alpha, tinted when drawn.\n#include "lvgl.h"\n',h='#pragma once\n#include "lvgl.h"\n';
 for(const[n,b]of Object.entries(I)){const z=48,p=new Resvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="-20 -20 40 40" width="${z}" height="${z}">${b}</svg>`).render().pixels,a=[];for(let i=3;i<p.length;i+=4)a.push(p[i]);

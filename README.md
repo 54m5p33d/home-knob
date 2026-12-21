@@ -19,6 +19,7 @@ Custom firmware for the Elecrow CrowPanel 2.1" ESP32-S3 rotary display: 480 × 4
 - **Works with any computer, no install.** Plugged in over USB it is a keyboard, a media controller and a scroll wheel at once. That works on locked-down work computers too, because nothing needs to be installed.
 - **Spotify with cover art.** It shows the cover full screen, with title and artist. Turn the knob for volume; press and turn to skip.
 - **Weather.** It shows now, the next 12 hours and the next days. The round clock draws upcoming rain as an arc on the dial.
+- **Your Mac, on the knob.** The optional Knob Helper menu-bar app sends your next meeting (press to join Teams, Zoom or Meet), CPU, memory and battery, and the app in front, so the App dial switches to the right controls by itself.
 - **Home Assistant.** It can switch and dim lights and run scenes. When someone rings the doorbell, the knob wakes and shows the camera picture.
 - **Clocks, timer and call controls.** Digital and round clocks, a 60-minute timer, and Teams shortcuts for mic, camera, hand and leave.
 - **Fast and smooth.** Screen changes run at 60 frames a second, and the knob responds in about 20–40 ms.
@@ -31,7 +32,8 @@ Custom firmware for the Elecrow CrowPanel 2.1" ESP32-S3 rotary display: 480 × 4
 | <img src="docs/images/home.png" width="240"><br>**Home**: turn to pick a screen | <img src="docs/images/clock-digital.png" width="240"><br>**Digital clock**: with the next rain | <img src="docs/images/clock-round.png" width="240"><br>**Round clock**: rain drawn on the dial |
 | <img src="docs/images/weather-now.png" width="240"><br>**Weather now**: the one fact that matters first | <img src="docs/images/weather-hours.png" width="240"><br>**Next 12 hours**: temperature curve and rain bars | <img src="docs/images/weather-days.png" width="240"><br>**Next days**: ranges on one shared scale |
 | <img src="docs/images/timer.png" width="240"><br>**Timer**: turn to set, press to start | <img src="docs/images/call.png" width="240"><br>**Call**: Teams mic, camera, hand, leave | <img src="docs/images/dial.png" width="240"><br>**App dial**: scroll, zoom, tabs, undo |
-| <img src="docs/images/smart.png" width="240"><br>**Smart home**: lights, switches, scenes | <img src="docs/images/doorbell.png" width="240"><br>**Doorbell**: wakes and shows who is there | <img src="docs/images/sleep.png" width="240"><br>**Sleep**: dim, off and night hours |
+| <img src="docs/images/pc-meeting.png" width="240"><br>**Next meeting**: press to join | <img src="docs/images/pc-stats.png" width="240"><br>**This Mac**: CPU, memory, battery | <img src="docs/images/smart.png" width="240"><br>**Smart home**: lights, switches, scenes |
+|  <img src="docs/images/doorbell.png" width="240"><br>**Doorbell**: wakes and shows who is there | <img src="docs/images/sleep.png" width="240"><br>**Sleep**: dim, off and night hours | |
 
 ## Controls
 
@@ -43,7 +45,17 @@ Custom firmware for the Elecrow CrowPanel 2.1" ESP32-S3 rotary display: 480 × 4
 | Skip a song / dim a light | Press and turn | Swipe on the cover |
 | Adjust a value | Turn (on Music, Timer, Brightness) | Drag along the rim |
 
-When the screen is off, the first touch or turn only wakes it, so nothing happens by accident.
+**Sleep.** Plugged into a computer that is awake, the knob stays on the screen you left and only dims; it goes off when the computer sleeps. On a charger it returns to the clock, dims, then goes off. When the screen is off, the first touch or turn only wakes it, so nothing happens by accident.
+
+## Knob Helper for Mac (optional)
+
+A small menu-bar app in [`helper/`](helper/), built as one universal app for Intel and Apple Silicon Macs. It needs only Apple's Command Line Tools:
+
+```bash
+helper/build.sh
+```
+
+Move `helper/build/Knob Helper.app` to Applications and open it. Allow calendar access when asked. It finds the knob on USB by itself and needs no admin rights. Meeting links are read from the event's URL, location or notes, and the helper opens them only when you press Join on the knob.
 
 ## Hardware
 
@@ -69,6 +81,7 @@ firmware/main/
   cloud.c    weather (Open-Meteo) and Spotify (Web API, PKCE sign-in), cover download and cache
   ha.c       Home Assistant over its websocket API, doorbell pictures
   web.html   the settings page, served by the knob
+helper/      Knob Helper, the optional Mac menu-bar app (Swift)
 tools/       flashing script, screenshot and test tool, icon generator
 ```
 
