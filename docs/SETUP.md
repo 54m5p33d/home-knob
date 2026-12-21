@@ -76,6 +76,14 @@ If new firmware does not start, the knob goes back to the previous version.
 
 Run it on its own with `python tools/smoke.py`. Use `--update-refs` after intended visual changes, and `KNOB_SMOKE=0` to skip it.
 
+## Making a release
+
+1. Flash and let the smoke test pass: `tools/flash.sh`.
+2. Set the version in `firmware/main/main.c` (`VERSION`) and add a `# home-knob X.Y` section at the top of `CHANGELOG.md`.
+3. Commit, then tag and push: `git tag vX.Y && git push origin vX.Y`.
+
+GitHub then builds the firmware, the Mac helper and both Windows helpers (`.github/workflows/release.yml`), and publishes the release with those files, checksums, and that version's notes from the changelog. To rebuild an existing release, open **Actions → Release → Run workflow** and enter its tag.
+
 ## Test tool
 
 `tools/knob.py` sends simulated input and saves screenshots over the USB serial port:
