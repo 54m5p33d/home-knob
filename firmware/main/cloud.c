@@ -175,6 +175,9 @@ typedef struct { char url[160]; uint16_t *pix; lv_image_dsc_t dsc; uint32_t acce
 static cover_t slot[SLOTS]; static uint32_t use_n;
 static SemaphoreHandle_t cover_lock; static TaskHandle_t cover_task_h;
 static char want[3][160];   // current, next, previous
+static volatile const char *cover_step = "idle"; static volatile int64_t cover_step_at;
+#define STEP(x) do { cover_step = x; cover_step_at = NOW(); } while (0)
+
 typedef struct { char title[96], artist[96], url[160]; } track_t;
 static track_t nb[2], cur;  // next and previous song, for showing them the moment you skip; and the one playing
 static cover_t *cached(const char *url) { for (int i = 0; i < SLOTS; i++) if (slot[i].ok && *url && !strcmp(slot[i].url, url)) return &slot[i]; return NULL; }
@@ -183,7 +186,8 @@ static void show_cover(cover_t *c) {   // cloud or cover task: make this the cur
     c->used = ++use_n; spotify.accent = c->accent; spotify.cover = &c->dsc; spotify.cover_ok = true; spotify.cover_seq++;
 }
 static bool cover_fetch(conn_t *cn, resp_t *img, const char *url) {
-    int64_t t0 = NOW(); if (!request(cn, "GET", url, NULL, NULL, NULL, img) || img->status != 200 || img->len < 100) { LOG("cover download failed"); return false; }
+    int64_t t0 = NOW(); if (!request(cn, "GET", url, NULL, NULL, NULL, img) || img->status != 200 || img->len < 100) { LOG("cover download failed (answer %d, %d bytes)", img->status, img->len); return false; }
+    STEP("decoding");
     int64_t t1 = NOW(); cover_t *s = NULL;
     xSemaphoreTake(cover_lock, portMAX_DELAY);   // the oldest slot that nobody is looking at or waiting for
     for (int i = 0; i < SLOTS; i++) {
@@ -213,14 +217,20 @@ static bool cover_fetch(conn_t *cn, resp_t *img, const char *url) {
     LOG("cover ready: download %lld ms, decode %lld ms, %d KB", (t1 - t0) / 1000, (NOW() - t1) / 1000, img->len / 1024);
     return true;
 }
+void cover_debug(void) {
+    bool locked = xSemaphoreTake(cover_lock, pdMS_TO_TICKS(200)) == pdTRUE; if (locked) xSemaphoreGive(cover_lock);
+    LOG("cover: step=%s for %lld s, lock %s, want0=%d chars cached=%d, next=%d prev=%d, cover_ok=%d seq=%lu, task state %d",
+        cover_step, (NOW() - cover_step_at) / 1000000, locked ? "free" : "HELD", (int)strlen(want[0]), want[0][0] && cached(want[0]) != NULL, want[1][0] != 0, want[2][0] != 0,
+        spotify.cover_ok, (unsigned long)spotify.cover_seq, cover_task_h ? (int)eTaskGetState(cover_task_h) : -1);
+}
 static void cover_task(void *arg) {
     static resp_t img; img.cap = 320 * 1024; img.buf = heap_caps_malloc(img.cap, MALLOC_CAP_SPIRAM); conn_t cn = {0};
     for (;;) {
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));
+        STEP("waiting"); ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(5000));
         for (int k = 0; k < 3; k++) {   // current first, then the neighbours
             char u[160]; xSemaphoreTake(cover_lock, portMAX_DELAY); strlcpy(u, want[k], sizeof u); xSemaphoreGive(cover_lock);
             if (!*u || cached(u)) continue;
-            bool ok = cover_fetch(&cn, &img, u);
+            STEP("fetching"); bool ok = cover_fetch(&cn, &img, u); STEP("fetched");
             xSemaphoreTake(cover_lock, portMAX_DELAY); cover_t *c = ok ? cached(want[0]) : NULL; if (c) show_cover(c); xSemaphoreGive(cover_lock);
             k = -1;   // the wish list may have changed meanwhile: start over with the current song
             if (!ok) break;
@@ -342,5 +352,7 @@ static void task(void *arg) {
 }
 void cloud_start(void) {
     sp_load(); cmds = xQueueCreate(16, sizeof(cmd_t)); cover_lock = xSemaphoreCreateMutex();
-    xTaskCreatePinnedToCoreWithCaps(task, "cloud", 12288, NULL, 3, NULL, 0, MALLOC_CAP_SPIRAM);   // stack in PSRAM: internal RAM is scarce; it never writes flash itself xTaskCreatePinnedToCoreWithCaps(cover_task, "cover", 12288, NULL, 2, &cover_task_h, 0, MALLOC_CAP_SPIRAM);   // stack in PSRAM: it never writes flash
+    // Both stacks in PSRAM: internal RAM is scarce, and neither task writes flash itself.
+    if (xTaskCreatePinnedToCoreWithCaps(task, "cloud", 12288, NULL, 3, NULL, 0, MALLOC_CAP_SPIRAM) != pdPASS) LOG("boot: could not start the cloud task");
+    if (xTaskCreatePinnedToCoreWithCaps(cover_task, "cover", 12288, NULL, 2, &cover_task_h, 0, MALLOC_CAP_SPIRAM) != pdPASS) LOG("boot: could not start the cover task");
 }

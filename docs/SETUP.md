@@ -64,6 +64,18 @@ For UniFi Protect doorbells, the doorbell is usually `event.<name>_doorbell` or 
 
 If new firmware does not start, the knob goes back to the previous version.
 
+## Smoke test
+
+`tools/flash.sh` runs `tools/smoke.py` after every flash. It checks that everything that worked before still works, and the flash ends with an error if anything fails:
+- all background tasks are running, and there was no crash
+- Wi-Fi, weather and Home Assistant are connected
+- a Spotify cover loads while music plays
+- memory and network connections are within safe limits
+- the settings page answers, and refuses requests without the code
+- every screen renders (compared with reference pictures saved on the first run in `tools/smoke-ref/`)
+
+Run it on its own with `python tools/smoke.py`. Use `--update-refs` after intended visual changes, and `KNOB_SMOKE=0` to skip it.
+
 ## Test tool
 
 `tools/knob.py` sends simulated input and saves screenshots over the USB serial port:

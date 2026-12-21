@@ -18,3 +18,4 @@ __pycache__/
 # Screenshots taken with the test tool
 shots/
 /helper/build/
+tools/smoke-ref/

@@ -185,7 +185,7 @@ static void task(void *arg) {
 void ha_start(void) {
     load(); kinds(); rx = heap_caps_malloc(RX_CAP, MALLOC_CAP_SPIRAM); q = xQueueCreate(16, sizeof(ha_cmd_t));
     snprintf(ha.status, sizeof ha.status, ha.configured ? "Connecting" : "Not set up");
-    xTaskCreatePinnedToCoreWithCaps(task, "ha", 8192, NULL, 2, NULL, 0, MALLOC_CAP_SPIRAM);
+    if (xTaskCreatePinnedToCoreWithCaps(task, "ha", 8192, NULL, 2, NULL, 0, MALLOC_CAP_SPIRAM) != pdPASS) LOG("boot: could not start the Home Assistant task");
 }
 
 // ---- settings page (runs in the web server's task)

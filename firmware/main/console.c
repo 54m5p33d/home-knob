@@ -18,6 +18,7 @@ static void fake_touch(int x0, int y0, int x1, int y1, int ms) {
     finger.on = false; input_push((ev_t){EV_TOUCH, 0, x1, y1}); finger_simulated = false;
 }
 static void helper_line(const char *s);
+static void selftest(void);
 static void run(char *s) {
     int a = 0, b = 0, c = 0, d = 0, e = 0; char tz[48];
     if (sscanf(s, "time %d %47s", &a, tz) == 2) { setenv("TZ", tz, 1); tzset(); struct timeval v = {.tv_sec = a}; settimeofday(&v, NULL); LOG("time set"); }
@@ -31,6 +32,9 @@ static void run(char *s) {
     else if (!strcmp(s, "hold")) input_push((ev_t){EV_HOLD});
     else if (!strcmp(s, "web open")) web_request = true;   // from Knob Helper
     else if (!strcmp(s, "ha")) ha_debug();
+    else if (!strcmp(s, "cover")) cover_debug();
+    else if (!strcmp(s, "selftest")) selftest();
+    else if (!strcmp(s, "web close")) web_close_request = true;
     else if (!strcmp(s, "ring")) ha_ring_test();   // tests: a doorbell press
     else if (!strncmp(s, "helper ", 7) || !strncmp(s, "clock ", 6) || !strncmp(s, "stat ", 5) || !strncmp(s, "evt ", 4) || !strncmp(s, "app ", 4)) helper_line(s);
     else if (sscanf(s, "sleep %d %d %d %d", &a, &b, &c, &d) == 4) {   // tests: dim, off (minutes), night on/off, night mode 0 dim / 1 off
@@ -54,7 +58,16 @@ static void shot(void) {
     console_quiet = false; esp_log_level_set("*", ESP_LOG_WARN);
 }
 static char line[96]; static int len;
-helper_t helper; volatile bool web_request;
+helper_t helper; volatile bool web_request, web_close_request;
+static void selftest(void) {   // one line for tools/smoke.py: what must be true after every flash
+    static const char *const tasks[] = {"ui", "input", "cloud", "cover", "ha", "hid"}; char missing[64] = "";
+    for (int i = 0; i < 6; i++) if (!xTaskGetHandle(tasks[i])) { if (*missing) strlcat(missing, ",", sizeof missing); strlcat(missing, tasks[i], sizeof missing); }
+    printf("SELFTEST version=%s reset=%s missing_tasks=%s wifi=%d weather=%d spotify_linked=%d playing=%d cover=%d ha_set=%d ha=%d web=%d int_free=%u int_min=%u sockets=%d/%d late=%lu i2c_err=%lu helper=%d\n",
+        knob_version, reset_text(), *missing ? missing : "none", net.state == NET_ONLINE, weather.valid, spotify.linked, spotify.active, spotify.cover_ok, ha.configured, ha.connected, net.web,
+        (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), sockets_used(), CONFIG_LWIP_MAX_SOCKETS,
+        (unsigned long)dstat.late, (unsigned long)i2c_errors, HELPER_ON());
+    fflush(stdout);
+}
 static void helper_line(const char *s) {   // from Knob Helper on the Mac
     int a, b, c, j, n = 0; long long st, en; helper.seen = esp_timer_get_time();
     if (sscanf(s, "clock %lld", &st) == 1 && st > 1700000000) { struct timeval v = {.tv_sec = st}; settimeofday(&v, NULL); }

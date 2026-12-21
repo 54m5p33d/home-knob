@@ -80,7 +80,8 @@ extern volatile bool music_visible, screen_off;
 bool spotify_neighbour(int dir, char *title, char *artist, size_t n);   // show the next/previous song at once if its cover is ready
 void cloud_start(void);
 void cloud_weather_now(void);
-void cloud_save(void);   // UI task: store a renewed Spotify sign-in
+void cloud_save(void);
+void cover_debug(void);   // UI task: store a renewed Spotify sign-in
 void spotify_cmd(sp_cmd_t c, int value);
 // sign-in, used by the settings page
 bool spotify_begin(const char *client_id, char *auth_url, size_t n);
@@ -133,7 +134,7 @@ extern helper_t helper;
 // console.c: time setting, simulated input and screenshots over USB
 void console_start(bool usb_serial_jtag);
 extern volatile int open_request;
-extern volatile bool web_request;   // Knob Helper: open the settings page   // tests: open a screen directly (Home=5, clock=6, round clock=7)
+extern volatile bool web_request, web_close_request;   // Knob Helper / tests: open or close the settings page   // tests: open a screen directly (Home=5, clock=6, round clock=7)
 void console_feed(const uint8_t *b, size_t n);
 
 // usb.c: computer control

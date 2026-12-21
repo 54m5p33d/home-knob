@@ -1082,6 +1082,7 @@ static void sleep_tick(int64_t quiet) {
 
 static void tick(void) {
     net_tick(); backlight_step(); cloud_save();
+    if (web_close_request) { web_close_request = false; net_web(false); }
     if (web_request) {   // Knob Helper asked to open the settings page: turn it on and hand back its address with the code
         web_request = false;
         if (net.state == NET_ONLINE) { net_web(true); if (net.web && !console_quiet) { printf("HELPER web http://%s/#code=%s\n", net.ip, net.code); fflush(stdout); } }
