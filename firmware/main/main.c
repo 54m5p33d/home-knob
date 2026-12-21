@@ -16,7 +16,7 @@
 #include "knob.h"
 #include "icons.h"
 
-#define VERSION "0.10"
+#define VERSION "0.12"
 #ifndef FORCE_PROGRAMMING
 #define FORCE_PROGRAMMING 0
 #endif
@@ -891,11 +891,11 @@ static void set_build(lv_obj_t *s) {
     put(text(s_pg[P_WIFI], &l26, TXT2, -96), "Wi-Fi"); s_wifi = text(s_pg[P_WIFI], &h34, 0xFFFFFF, -40); s_wsub = text(s_pg[P_WIFI], &c20, TXT3, 0); pill_button(s_pg[P_WIFI], 70, &s_wbtn);
     put(text(s_pg[P_WEB], &l26, TXT2, -96), "Settings page"); s_web = text(s_pg[P_WEB], &h28, 0xFFFFFF, -40); s_wcode = text(s_pg[P_WEB], &c20, TXT3, 0); pill_button(s_pg[P_WEB], 70, &s_webbtn);
     put(text(s_pg[P_PROG], &l26, TXT2, -96), "Update mode"); put(text(s_pg[P_PROG], &c20, TXT3, -40), "Restarts with the programming\nport on, for new firmware"); lv_obj_t *b = pill_button(s_pg[P_PROG], 56, &s_prog); (void)b;
-    put(text(s_pg[P_ABOUT], &h34, 0xFFFFFF, -96), "Desk knob"); s_about = text(s_pg[P_ABOUT], &c20, TXT2, 10); lv_obj_set_style_text_line_space(s_about, 10, 0);
+    put(text(s_pg[P_ABOUT], &h34, 0xFFFFFF, -118), "Desk knob"); s_about = text(s_pg[P_ABOUT], &c20, TXT2, 16); lv_obj_set_style_text_line_space(s_about, 10, 0);
     pills(s, s_dot, PAGES, 186);
 }
 static void set_refresh(void) {
-    char b[160]; for (int i = 0; i < PAGES; i++) vis(s_pg[i], i == st.set_page); vis(s_arc, st.set_page == P_BRIGHT); dots(s_dot, PAGES, st.set_page);
+    char b[256]; for (int i = 0; i < PAGES; i++) vis(s_pg[i], i == st.set_page); vis(s_arc, st.set_page == P_BRIGHT); dots(s_dot, PAGES, st.set_page);
     snprintf(b, sizeof b, "%d", cfg.bright); tnum_set(s_val, b); arc_to(s_arc, cfg.bright * 10, cur == A_SET && st.set_page == P_BRIGHT);
     put(s_hint, st.set_edit ? "Turn to adjust, press when done" : "Press to adjust"); lv_obj_set_style_arc_color(s_arc, C(st.set_edit ? EMBER : 0xFFFFFF), LV_PART_INDICATOR); tnum_color(s_val, st.set_edit ? EMBER : 0xFFFFFF);
     if (st.set_page == P_WIFI) {
@@ -918,7 +918,13 @@ static void set_refresh(void) {
         put(s_shint, st.sleep_edit ? "Turn to change, press for the next" : "At a computer it stays on and only dims");
     }
     put(s_face, cfg.face ? "Round" : "Digital"); put(s_os, cfg.os ? "Windows" : "Mac"); put(s_prog, NOW() < prog_armed ? "Press again" : "Restart");
-    if (st.set_page == P_ABOUT) { snprintf(b, sizeof b, "Version " VERSION "\nOn for %lld min\nUSB: %s\nWi-Fi: %s", NOW() / (60 * SEC), usb_active() ? "computer control" : "programming mode", net.state == NET_ONLINE ? net.ip : "Wi-Fi offline"); put(s_about, b); }
+    if (st.set_page == P_ABOUT) {   // a compact status: the settings page's Device tab has the full one
+        static int64_t next; if (NOW() > next) { next = NOW() + 2 * SEC; char up[24]; long m = NOW() / (60 * SEC); if (m >= 60) snprintf(up, sizeof up, "%ld h %ld min", m / 60, m % 60); else snprintf(up, sizeof up, "%ld min", m);
+        snprintf(b, sizeof b, "Version " VERSION "  ·  on for %s\n%s  ·  %s\n%d °C  ·  memory %u KB free\nHome Assistant %s  ·  Spotify %s\nHelper %s  ·  last start: %s",
+            up, net.state == NET_ONLINE ? net.ip : "Wi-Fi offline", net.state != NET_ONLINE ? "" : net.rssi > -60 ? "strong signal" : net.rssi > -72 ? "good signal" : "weak signal",
+            (int)lroundf(chip_temp()), (unsigned)(heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024), ha.connected ? "on" : ha.configured ? "offline" : "off", spotify.linked ? "on" : "off",
+            HELPER_ON() ? "on" : "off", reset_text()); put(s_about, b); }
+    }
 }
 static int cycle(int v, const int *opt, int n, int d) { int i = 0; while (i < n && opt[i] != v) i++; return opt[clampi((i < n ? i : 0) + (d > 0 ? 1 : -1), 0, n - 1)]; }
 static void set_turn(int d) {
@@ -1056,7 +1062,7 @@ static void sleep_tick(int64_t quiet) {
 }
 
 static void tick(void) {
-    net_tick(); backlight_step();
+    net_tick(); backlight_step(); cloud_save();
     if (web_request) {   // Knob Helper asked to open the settings page: turn it on and hand back its address with the code
         web_request = false;
         if (net.state == NET_ONLINE) { net_web(true); if (net.web && !console_quiet) { printf("HELPER web http://%s/#code=%s\n", net.ip, net.code); fflush(stdout); } }

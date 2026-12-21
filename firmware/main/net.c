@@ -22,6 +22,11 @@
 #include "esp_app_desc.h"
 #include "nvs_flash.h"
 #include "cJSON.h"
+#include <fcntl.h>
+#include "lwip/sockets.h"
+#include "driver/temperature_sensor.h"
+#include "esp_chip_info.h"
+#include "esp_idf_version.h"
 #include "knob.h"
 #include "icons.h"
 
@@ -87,6 +92,33 @@ void net_setup(bool on) {
     LOG("setup network %s", on ? "on" : "off");
 }
 
+// ---- device stats, for the settings page and the knob's About page
+float chip_temp(void) {
+    static temperature_sensor_handle_t t; static bool tried; float c = -100;
+    if (!tried) { tried = true; temperature_sensor_config_t k = TEMPERATURE_SENSOR_CONFIG_DEFAULT(10, 80); if (temperature_sensor_install(&k, &t) || temperature_sensor_enable(t)) t = NULL; }
+    if (t) temperature_sensor_get_celsius(t, &c); return c;
+}
+int sockets_used(void) { int n = 0; for (int fd = LWIP_SOCKET_OFFSET; fd < LWIP_SOCKET_OFFSET + CONFIG_LWIP_MAX_SOCKETS; fd++) if (fcntl(fd, F_GETFL, 0) >= 0) n++; return n; }
+const char *reset_text(void) {
+    switch (esp_reset_reason()) {
+    case ESP_RST_POWERON: return "Power on"; case ESP_RST_SW: return "Restarted by the knob"; case ESP_RST_PANIC: return "Crash";
+    case ESP_RST_INT_WDT: case ESP_RST_TASK_WDT: case ESP_RST_WDT: return "Watchdog"; case ESP_RST_BROWNOUT: return "Low power";
+    case ESP_RST_USB: return "USB"; case ESP_RST_DEEPSLEEP: return "Wake from sleep"; case ESP_RST_EXT: return "Reset button"; default: return "Other";
+    }
+}
+static void add_dev(cJSON *o) {
+    esp_chip_info_t ci; esp_chip_info(&ci); const esp_partition_t *run = esp_ota_get_running_partition();
+    cJSON_AddNumberToObject(o, "temp", (int)lroundf(chip_temp())); cJSON_AddStringToObject(o, "reset", reset_text());
+    cJSON_AddNumberToObject(o, "int_free", heap_caps_get_free_size(MALLOC_CAP_INTERNAL) / 1024); cJSON_AddNumberToObject(o, "int_min", heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL) / 1024);
+    cJSON_AddNumberToObject(o, "int_total", heap_caps_get_total_size(MALLOC_CAP_INTERNAL) / 1024);
+    cJSON_AddNumberToObject(o, "ps_free", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024); cJSON_AddNumberToObject(o, "ps_total", heap_caps_get_total_size(MALLOC_CAP_SPIRAM) / 1024);
+    cJSON_AddNumberToObject(o, "sockets", sockets_used()); cJSON_AddNumberToObject(o, "sockets_max", CONFIG_LWIP_MAX_SOCKETS);
+    cJSON_AddNumberToObject(o, "cores", ci.cores); cJSON_AddNumberToObject(o, "rev", ci.revision / 100.0); cJSON_AddStringToObject(o, "idf", esp_get_idf_version());
+    cJSON_AddStringToObject(o, "slot", run ? run->label : "?"); cJSON_AddNumberToObject(o, "app_kb", run ? run->size / 1024 : 0);
+    cJSON_AddBoolToObject(o, "ha", ha.connected); cJSON_AddBoolToObject(o, "ha_set", ha.configured); cJSON_AddBoolToObject(o, "spotify", spotify.linked);
+    cJSON_AddBoolToObject(o, "helper", HELPER_ON()); cJSON_AddBoolToObject(o, "usb", usb_host_awake());
+}
+
 // ---- settings page
 static bool on_setup_network(httpd_req_t *r) {   // the request came in on the knob's own setup network, not the home network
     struct sockaddr_in6 a; socklen_t n = sizeof a; int fd = httpd_req_to_sockfd(r);
@@ -128,6 +160,7 @@ static esp_err_t state(httpd_req_t *r) {
     cJSON_AddNumberToObject(j, "uptime", esp_timer_get_time() / 1000000); cJSON_AddNumberToObject(j, "reset", esp_reset_reason()); cJSON_AddNumberToObject(j, "psram", heap_caps_get_free_size(MALLOC_CAP_SPIRAM) / 1024);
     cJSON *a = cJSON_AddArrayToObject(j, "apps"); for (int i = 0; i < APP_COUNT; i++) cJSON_AddItemToArray(a, cJSON_CreateString(app_names[i]));
     if (weather.valid) { cJSON *w = cJSON_AddObjectToObject(j, "weather"); cJSON_AddNumberToObject(w, "temp", weather.temp); cJSON_AddStringToObject(w, "text", weather_text(weather.code)); }
+    add_dev(cJSON_AddObjectToObject(j, "dev"));
     add_cfg(cJSON_AddObjectToObject(j, "cfg"), &cfg); return json(r, j);
 }
 static esp_err_t settings(httpd_req_t *r) {
@@ -228,7 +261,7 @@ void net_web(bool on) {
     if (on == (server != NULL)) { if (on) web_last = esp_timer_get_time(); return; }
     if (on) {
         snprintf(net.code, sizeof net.code, "%06lu", (unsigned long)(esp_random() % 1000000));
-        httpd_config_t c = HTTPD_DEFAULT_CONFIG(); c.max_uri_handlers = 20; c.stack_size = 8192; c.lru_purge_enable = true; c.uri_match_fn = httpd_uri_match_wildcard; c.core_id = 0; c.recv_wait_timeout = 10;
+        httpd_config_t c = HTTPD_DEFAULT_CONFIG(); c.max_uri_handlers = 20; c.max_open_sockets = 4; c.stack_size = 8192; c.lru_purge_enable = true; c.uri_match_fn = httpd_uri_match_wildcard; c.core_id = 0; c.recv_wait_timeout = 10;
         if (httpd_start(&server, &c)) { server = NULL; return; }
         httpd_uri_t u[] = {{"/", HTTP_GET, page}, {"/api/state", HTTP_GET, state}, {"/api/settings", HTTP_POST, settings}, {"/api/scan", HTTP_GET, scan}, {"/api/wifi", HTTP_POST, join},
                            {"/api/update", HTTP_POST, update}, {"/api/restart", HTTP_POST, restart}, {"/api/forget", HTTP_POST, forget}, {"/api/spotify", HTTP_GET, sp_state}, {"/api/spotify/begin", HTTP_POST, sp_begin},

@@ -47,3 +47,5 @@ CONFIG_LWIP_TCP_SND_BUF_DEFAULT=16384
 # Internal RAM is scarce (Wi-Fi, stacks, DMA): anything over 1 KB goes to PSRAM
 CONFIG_SPIRAM_MALLOC_ALWAYSINTERNAL=1024
 CONFIG_SPIRAM_MALLOC_RESERVE_INTERNAL=49152
+# Kept-alive HTTPS connections, Home Assistant and the settings page together need more than the default 10 sockets
+CONFIG_LWIP_MAX_SOCKETS=16

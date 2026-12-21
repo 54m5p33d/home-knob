@@ -59,6 +59,7 @@ bool http_request(conn_t *c, const char *method, const char *url, const char *to
     return false;
 }
 static conn_t api, accounts, meteo;   // used only by the cloud task
+void http_close(http_conn_t *c) { if (c->h) { esp_http_client_cleanup(c->h); c->h = NULL; } }   // for servers used rarely: give the socket back
 
 // ---- weather
 const char *weather_text(int c) {
@@ -118,10 +119,12 @@ static void sp_load(void) {
     size_t n = sizeof client; nvs_get_str(h, "client", client, &n); n = sizeof refresh; if (nvs_get_str(h, "refresh", refresh, &n)) refresh[0] = 0; nvs_get_i32(h, "day", &linked_day); nvs_close(h);
     spotify.linked = refresh[0] != 0;
 }
-static void sp_save(void) {
+static volatile bool sp_dirty;   // the cloud task's stack is in PSRAM, so flash writes happen in the UI task (cloud_save)
+static void sp_save_now(void) {
     nvs_handle_t h; if (nvs_open("spotify", NVS_READWRITE, &h)) return;
     nvs_set_str(h, "client", client); nvs_set_str(h, "refresh", refresh); nvs_set_i32(h, "day", linked_day); nvs_commit(h); nvs_close(h);
 }
+void cloud_save(void) { if (sp_dirty) { sp_dirty = false; sp_save_now(); } }   // from the UI task
 int spotify_days_left(void) { if (!spotify.linked || !linked_day || time(NULL) < 1700000000) return -1; return 180 - (int)(time(NULL) / 86400 - linked_day); }
 static void b64url(const uint8_t *in, size_t n, char *out, size_t m) {
     size_t o = 0; mbedtls_base64_encode((uint8_t *)out, m, &o, in, n); out[o] = 0;
@@ -140,7 +143,7 @@ static bool take_tokens(resp_t *r, char *err, size_t n) {
     cJSON *j = cJSON_Parse(r->buf), *a = cJSON_GetObjectItem(j, "access_token"), *f = cJSON_GetObjectItem(j, "refresh_token"), *e = cJSON_GetObjectItem(j, "expires_in");
     bool ok = r->status == 200 && cJSON_IsString(a) && strlen(a->valuestring) < sizeof sp_access;
     if (ok) { strcpy(sp_access, a->valuestring); access_until = NOW() + (cJSON_IsNumber(e) ? e->valueint - 60 : 3000) * 1000000LL;
-        if (cJSON_IsString(f) && strlen(f->valuestring) < sizeof refresh) { strcpy(refresh, f->valuestring); sp_save(); } }
+        if (cJSON_IsString(f) && strlen(f->valuestring) < sizeof refresh) { strcpy(refresh, f->valuestring); sp_dirty = true; } }
     else if (err) { cJSON *d = cJSON_GetObjectItem(j, "error_description"); snprintf(err, n, "Spotify said: %s", cJSON_IsString(d) ? d->valuestring : "sign-in failed"); }
     cJSON_Delete(j); return ok;
 }
@@ -153,15 +156,15 @@ bool spotify_finish(const char *ret, char *err, size_t n) {   // runs in the set
     conn_t once = {0}; bool sent = request(&once, "POST", "https://accounts.spotify.com/api/token", NULL, form, NULL, &r); if (once.h) esp_http_client_cleanup(once.h);
     if (!sent) { snprintf(err, n, "Could not reach Spotify"); return false; }
     if (!take_tokens(&r, err, n)) return false;
-    linked_day = time(NULL) > 1700000000 ? time(NULL) / 86400 : 0; verifier[0] = 0; sp_save(); spotify.linked = true; spotify.problem[0] = 0; LOG("spotify linked"); return true;
+    linked_day = time(NULL) > 1700000000 ? time(NULL) / 86400 : 0; verifier[0] = 0; sp_save_now(); spotify.linked = true; spotify.problem[0] = 0; LOG("spotify linked"); return true;
 }
-void spotify_forget(void) { refresh[0] = sp_access[0] = 0; access_until = 0; linked_day = 0; sp_save(); spotify.linked = spotify.active = false; }
+void spotify_forget(void) { refresh[0] = sp_access[0] = 0; access_until = 0; linked_day = 0; sp_dirty = true; spotify.linked = spotify.active = false; }
 static bool token(resp_t *r) {
     if (sp_access[0] && NOW() < access_until) return true;
     if (!refresh[0]) return false;
     char form[600]; snprintf(form, sizeof form, "grant_type=refresh_token&refresh_token=%s&client_id=%s", refresh, client);
     if (!request(&accounts, "POST", "https://accounts.spotify.com/api/token", NULL, form, NULL, r)) return false;
-    if (take_tokens(r, NULL, 0)) return true;
+    bool got = take_tokens(r, NULL, 0); http_close(&accounts); if (got) return true;
     if (r->status == 400) { snprintf(spotify.problem, sizeof spotify.problem, "Sign in to Spotify again on the settings page"); spotify_forget(); }
     return false;
 }
@@ -330,7 +333,7 @@ static void task(void *arg) {
         if (vol >= 0 && NOW() - vol_sent > 150000 && net.state == NET_ONLINE) { cmd_t v = {SP_VOLUME, vol}; vol = -1; vol_sent = NOW(); send_cmd(v, &big); continue; }
         if (vol >= 0 || net.state != NET_ONLINE || uxQueueMessagesWaiting(cmds)) continue;
         t = NOW();
-        if ((cfg.lat || cfg.lon) && (weather_now || t > next_weather)) { weather_now = false; weather_get(&big); next_weather = t + 15 * 60 * 1000000LL; continue; }
+        if ((cfg.lat || cfg.lon) && (weather_now || t > next_weather)) { weather_now = false; weather_get(&big); http_close(&meteo); next_weather = t + 15 * 60 * 1000000LL; continue; }
         if (!spotify.linked) continue;
         if (t > next_poll) { next_poll = t + (screen_off ? 60000000 : music_visible ? (spotify.starting ? 800000 : 2500000) : 15000000); sp_poll(&big); continue; }
         if (spotify.active && next_queue && t > next_queue && !screen_off) { next_queue = 0; sp_queue(&big); continue; }
@@ -339,5 +342,5 @@ static void task(void *arg) {
 }
 void cloud_start(void) {
     sp_load(); cmds = xQueueCreate(16, sizeof(cmd_t)); cover_lock = xSemaphoreCreateMutex();
-    xTaskCreatePinnedToCore(task, "cloud", 12288, NULL, 3, NULL, 0); xTaskCreatePinnedToCoreWithCaps(cover_task, "cover", 12288, NULL, 2, &cover_task_h, 0, MALLOC_CAP_SPIRAM);   // stack in PSRAM: it never writes flash
+    xTaskCreatePinnedToCoreWithCaps(task, "cloud", 12288, NULL, 3, NULL, 0, MALLOC_CAP_SPIRAM);   // stack in PSRAM: internal RAM is scarce; it never writes flash itself xTaskCreatePinnedToCoreWithCaps(cover_task, "cover", 12288, NULL, 2, &cover_task_h, 0, MALLOC_CAP_SPIRAM);   // stack in PSRAM: it never writes flash
 }

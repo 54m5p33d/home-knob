@@ -177,8 +177,9 @@ static void task(void *arg) {
         bool online = net.state == NET_ONLINE;
         if (restart || online != was_online) { restart = false; was_online = online; bad_token = false; if (cn.h) { esp_http_client_cleanup(cn.h); cn.h = NULL; } ws_open(); continue; }
         if (!ha.configured || !online) continue;
-        if (want_states && ha.connected) { want_states = false; states(&cn, &r); }
+        if (want_states && ha.connected) { want_states = false; states(&cn, &r); http_close(&cn); }
         if (cam_id[0] && (want_photo || (bell_visible && NOW() < photo_until && NOW() > next_photo))) { want_photo = false; next_photo = NOW() + 2000000; photo(&cn, &r); }
+        if (cn.h && !bell_visible && !want_photo) http_close(&cn);   // keep the camera connection only while the doorbell screen is up
     }
 }
 void ha_start(void) {

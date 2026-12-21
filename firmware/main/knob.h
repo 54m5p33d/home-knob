@@ -34,13 +34,17 @@ void net_start(void);
 void net_setup(bool on);          // temporary network + QR code, for entering Wi-Fi details on a phone
 void net_web(bool on);            // settings page on the home network, protected by a code
 void net_tick(void);              // from the UI task: timeouts
-void net_power_save(bool on);     // Wi-Fi power saving only while the screen is off
+void net_power_save(bool on);
+float chip_temp(void);           // °C
+int sockets_used(void);
+const char *reset_text(void);     // Wi-Fi power saving only while the screen is off
 const char *weather_text(int code);
 const lv_image_dsc_t *weather_icon(int code, bool day);
 
 // cloud.c: one HTTPS (or HTTP) request on a kept-alive connection; the body goes into r->buf
 typedef struct { void *h; char host[48]; } http_conn_t;
 typedef struct { char *buf; int len, cap, status, retry_after; } http_resp_t;
+void http_close(http_conn_t *c);
 bool http_request(http_conn_t *c, const char *method, const char *url, const char *token, const char *body, const char *ctype, http_resp_t *r);
 
 // ha.c: Home Assistant. Live state over its websocket API, commands, and doorbell pictures.
@@ -76,6 +80,7 @@ extern volatile bool music_visible, screen_off;
 bool spotify_neighbour(int dir, char *title, char *artist, size_t n);   // show the next/previous song at once if its cover is ready
 void cloud_start(void);
 void cloud_weather_now(void);
+void cloud_save(void);   // UI task: store a renewed Spotify sign-in
 void spotify_cmd(sp_cmd_t c, int value);
 // sign-in, used by the settings page
 bool spotify_begin(const char *client_id, char *auth_url, size_t n);
