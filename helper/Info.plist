@@ -5,6 +5,7 @@
   <key>CFBundleDisplayName</key><string>Knob Helper</string>
   <key>CFBundleIdentifier</key><string>io.github.homeknob.helper</string>
   <key>CFBundleExecutable</key><string>KnobHelper</string>
+  <key>CFBundleIconFile</key><string>KnobHelper</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>1.0</string>
   <key>CFBundleVersion</key><string>1</string>

@@ -5,7 +5,26 @@
 :root{color-scheme:dark;--bg:#000;--card:#141414;--line:#2a2a2a;--ink:#fff;--dim:#a0a0a0;--faint:#686868;--ember:#ff6838}
 *{box-sizing:border-box;min-width:0}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif}
-main{max-width:640px;margin:auto;padding:24px 16px 64px}
+main{max-width:1080px;margin:auto;padding:24px 16px 64px}
+.layout{display:block}.panel{min-width:0}
+nav.tabs{display:flex;gap:6px;overflow-x:auto;position:sticky;top:0;z-index:2;background:var(--bg);padding:8px 0 10px;margin:0 -16px 4px;padding-left:16px;padding-right:16px;scrollbar-width:none}
+nav.tabs::-webkit-scrollbar{display:none}
+nav.tabs button{flex:none;min-height:40px;border-radius:20px;background:#141414;color:var(--dim);padding:6px 16px;display:flex;align-items:center;gap:10px;font-size:15px}
+nav.tabs button[aria-selected=true]{background:#2a2a2a;color:var(--ink);font-weight:600}
+nav.tabs .st{width:8px;height:8px;border-radius:50%;background:#3a3a3a;flex:none}nav.tabs .st.ok{background:#30d058}nav.tabs .st.warn{background:var(--ember)}
+section[data-tab]{display:none}section[data-tab].show{display:block}
+@media(min-width:860px){
+ main{padding:40px 32px 80px}
+ .layout{display:grid;grid-template-columns:240px 1fr;gap:32px;align-items:start}
+ nav.tabs{flex-direction:column;overflow:visible;top:24px;margin:0;padding:0;background:none}
+ nav.tabs button{width:100%;justify-content:flex-start;border-radius:12px;min-height:46px;background:none;font-size:16px;padding:8px 14px}
+ nav.tabs button:hover{background:#141414;color:var(--ink)}
+ nav.tabs button[aria-selected=true]{background:#1c1c1c}
+ nav.tabs .st{margin-left:auto}
+ .panel section{margin:0 0 16px;padding:24px}
+ .panel h2{font-size:21px}
+ #screens{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
+}
 header{display:flex;align-items:center;gap:16px;margin-bottom:24px}
 .dial{width:56px;height:56px;border-radius:50%;border:3px solid var(--ember);display:grid;place-items:center;font-weight:600;flex:none}
 h1{font-size:30px;line-height:1.1;margin:0}h2{font-size:19px;margin:0 0 12px}
@@ -13,17 +32,24 @@ header p,small,.note{color:var(--dim);margin:2px 0 0}
 section{background:var(--card);border-radius:18px;padding:18px;margin:12px 0}
 label{display:flex;align-items:center;gap:12px;min-height:44px}
 input,select,button{font:inherit;color:inherit}
-input[type=text],input[type=password],input[type=search],select{width:100%;min-height:46px;background:#000;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:16px}
+input[type=text],input[type=password],input[type=search],input[type=url],input[type=time],select{width:100%;min-height:46px;background:#000;border:1px solid var(--line);border-radius:12px;padding:8px 12px;font-size:16px}
 input[type=range]{width:100%;accent-color:var(--ember)}input[type=checkbox],input[type=radio]{width:22px;height:22px;accent-color:var(--ember)}
 button{min-height:46px;border-radius:23px;border:0;background:#2a2a2a;padding:8px 20px;cursor:pointer}
 button.go{background:var(--ember);color:#000;font-weight:600}button.danger{background:#3a1410;color:#ff8a78}
 button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--ember);outline-offset:2px}
 .row{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px}
-.list{display:grid;gap:6px;margin-top:10px}.list button{text-align:left;border-radius:12px;background:#000;border:1px solid var(--line);display:flex;justify-content:space-between}
+.list{display:grid;gap:6px;margin-top:10px}.list button{text-align:left;border-radius:12px;background:#000;border:1px solid var(--line);display:flex;justify-content:space-between}.list button.go{background:var(--ember);color:#000;border:0;border-radius:23px;justify-content:center;font-weight:600}
 .seg{display:flex;background:#000;border-radius:23px;padding:4px;gap:4px}.seg label{flex:1;justify-content:center;border-radius:19px;min-height:38px;cursor:pointer}
 .seg input{position:absolute;opacity:0}.seg label:has(input:checked){background:#2a2a2a;font-weight:600}
 #gate{display:none}#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#2a2a2a;padding:10px 18px;border-radius:20px;opacity:0;transition:opacity .2s}
 progress{width:100%;height:10px;accent-color:var(--ember)}
+.pickhead{display:flex;align-items:baseline;justify-content:space-between;margin-top:16px}.count{color:var(--dim);font-size:14px;font-variant-numeric:tabular-nums}.count.full{color:var(--ember)}
+#hasearch{margin:8px 0 4px}
+.grp{margin-top:14px}.grp h3{font-size:13px;font-weight:600;color:var(--faint);text-transform:uppercase;letter-spacing:.08em;margin:0 0 6px}
+.dev{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;margin-top:6px;cursor:pointer;min-height:56px}
+.dev:has(input:checked){border-color:var(--ember);background:#1f1410}.dev input{flex:none}
+.dev span{display:flex;flex-direction:column;line-height:1.3;overflow:hidden}.dev b{font-weight:500;overflow-wrap:anywhere}.dev small{color:var(--faint);font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media(min-width:860px){.devs{display:grid;grid-template-columns:1fr 1fr;column-gap:8px}}
 @media(prefers-reduced-motion:reduce){#toast{transition:none}}
 </style></head><body><main>
 <header><div class="dial" aria-hidden="true">K</div><div><h1>Desk knob</h1><p id="sub">Connecting to the knob…</p></div></header>
@@ -32,17 +58,18 @@ progress{width:100%;height:10px;accent-color:var(--ember)}
 <form id="codeform" class="row"><input id="code" type="text" inputmode="numeric" autocomplete="off" maxlength="6" placeholder="6 digits"><button class="go">Open settings</button></form>
 <p class="note">The code changes each time the settings page is switched on from the knob.</p></section>
 
-<div id="all" hidden>
-<section id="wifi"><h2>Wi-Fi</h2><p id="wstate" class="note"></p>
+<div id="all" hidden><div class="layout">
+<nav class="tabs" role="tablist" aria-label="Settings sections"></nav><div class="panel" id="panel">
+<section data-tab="wifi" id="wifi"><h2>Wi-Fi</h2><p id="wstate" class="note"></p>
 <div class="row"><button id="scan">Find networks</button></div><div id="nets" class="list"></div>
 <form id="join" hidden class="list"><input id="ssid" type="text" placeholder="Network name" autocomplete="off"><input id="pass" type="password" placeholder="Password" autocomplete="off"><button class="go">Join</button></form></section>
 
-<section><h2>Screens on Home</h2><div id="screens"></div><p class="note">Settings always stays, so you can change this on the knob.</p></section>
+<section data-tab="knob"><h2>Screens on Home</h2><div id="screens"></div><p class="note">Settings always stays, so you can change this on the knob.</p></section>
 
-<section><h2>Display</h2><label for="bright">Brightness</label><input id="bright" type="range" min="4" max="100">
+<section data-tab="knob"><h2>Display</h2><label for="bright">Brightness</label><input id="bright" type="range" min="4" max="100">
 <p class="note" style="margin-top:12px">Clock style</p><div class="seg"><label><input type="radio" name="face" value="0">Digital</label><label><input type="radio" name="face" value="1">Round</label></div></section>
 
-<section><h2>Sleep</h2>
+<section data-tab="knob"><h2>Sleep</h2>
 <label for="dim">Dim after</label><select id="dim"><option value="1">1 minute</option><option value="2">2 minutes</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="0">Never</option></select>
 <label for="soff" style="display:block;margin-top:12px">Screen off after</label><select id="soff"><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="0">Never</option></select>
 <p class="note" style="margin-top:12px">Night</p><div class="seg"><label><input type="radio" name="night" value="0">Off</label><label><input type="radio" name="night" value="1">On</label></div>
@@ -50,14 +77,14 @@ progress{width:100%;height:10px;accent-color:var(--ember)}
 <div class="seg"><label><input type="radio" name="nmode" value="0">Dim at night</label><label><input type="radio" name="nmode" value="1">Off at night</label></div>
 <p class="note">Plugged into a computer that is awake, the knob stays on the screen you left and only dims; it goes off when the computer sleeps. On a charger it returns to the clock, dims, then goes off. When it is off, the first touch or turn only wakes it.</p></section>
 
-<section><h2>Computer</h2><p class="note">Shortcuts use Cmd on a Mac and Ctrl on Windows.</p><div class="seg"><label><input type="radio" name="os" value="0">Mac</label><label><input type="radio" name="os" value="1">Windows</label></div></section>
+<section data-tab="computer"><h2>Computer</h2><p class="note">Shortcuts use Cmd on a Mac and Ctrl on Windows.</p><div class="seg"><label><input type="radio" name="os" value="0">Mac</label><label><input type="radio" name="os" value="1">Windows</label></div></section>
 
-<section><h2>Time zone</h2><select id="tz"></select></section>
+<section data-tab="weather"><h2>Time zone</h2><select id="tz"></select></section>
 
-<section><h2>Weather</h2><p id="wnow" class="note"></p><form id="find" class="row"><input id="city" type="search" placeholder="Town or city"><button>Search</button></form><div id="places" class="list"></div>
+<section data-tab="weather"><h2>Weather</h2><p id="wnow" class="note"></p><form id="find" class="row"><input id="city" type="search" placeholder="Town or city"><button>Search</button></form><div id="places" class="list"></div>
 <p class="note">Your browser looks up the place with Open-Meteo; the knob then asks Open-Meteo for weather at that spot every 15 minutes.</p></section>
 
-<section id="sp"><h2>Spotify</h2><p id="spstate" class="note"></p>
+<section data-tab="spotify" id="sp"><h2>Spotify</h2><p id="spstate" class="note"></p>
 <div id="spsteps" hidden>
 <ol class="note" style="padding-left:20px;margin:8px 0">
 <li>Open <a href="https://developer.spotify.com/dashboard" target="_blank" rel="noopener" style="color:var(--ember)">developer.spotify.com/dashboard</a> and sign in. Spotify requires Premium for this.</li>
@@ -70,21 +97,22 @@ progress{width:100%;height:10px;accent-color:var(--ember)}
 <div class="row"><button id="spforget" class="danger" hidden>Sign out of Spotify</button></div>
 <p class="note">The knob keeps only a renewable sign-in token, never your Spotify password. Sign in again every 180 days; the knob reminds you.</p></section>
 
-<section id="ha"><h2>Home Assistant</h2><p id="hastate" class="note"></p>
+<section data-tab="ha" id="ha"><h2>Home Assistant</h2><p id="hastate" class="note"></p>
 <form id="halink" class="list"><input id="haurl" type="url" placeholder="http://192.168.1.10:8123" autocomplete="off" spellcheck="false">
 <input id="hatok" type="password" placeholder="Long-lived access token" autocomplete="off" spellcheck="false"><button class="go">Connect</button></form>
 <p class="note">Make the token in Home Assistant: your profile, Security tab, Long-lived access tokens, Create token. The knob keeps it and never shows it again; leave the box empty to keep the one it has.</p>
 <div id="hapick" hidden><div class="row"><button id="hafind" type="button">Find devices</button></div>
-<p class="note" style="margin-top:12px">Controls on the knob (up to 8, in this order)</p><div id="hactl" class="list"></div>
+<div id="hafound" hidden><div class="pickhead"><p class="note">Controls on the knob</p><span id="hacount" class="count">0 of 8</span></div>
+<input id="hasearch" type="search" placeholder="Filter by name" autocomplete="off"><div id="hactl"></div></div>
 <label for="habell" style="display:block;margin-top:12px">Doorbell</label><select id="habell"></select>
 <label for="hacam" style="display:block;margin-top:12px">Doorbell camera</label><select id="hacam"></select>
 <div class="row"><button id="hasave" class="go" type="button">Save choices</button></div></div></section>
 
-<section><h2>Firmware</h2><p id="ver" class="note"></p><input id="fw" type="file" accept=".bin"><div class="row"><button id="up" class="go">Install</button></div><progress id="prog" value="0" max="1" hidden></progress>
+<section data-tab="device"><h2>Firmware</h2><p id="ver" class="note"></p><input id="fw" type="file" accept=".bin"><div class="row"><button id="up" class="go">Install</button></div><progress id="prog" value="0" max="1" hidden></progress>
 <p class="note">If new firmware does not start, the knob goes back to the version it had before.</p></section>
 
-<section><h2>Device</h2><div class="row"><button id="restart">Restart</button><button id="forget" class="danger">Erase Wi-Fi and settings</button></div></section>
-</div><div id="toast" role="status"></div></main>
+<section data-tab="device"><h2>Device</h2><div class="row"><button id="restart">Restart</button><button id="forget" class="danger">Erase Wi-Fi and settings</button></div></section>
+</div></div></div><div id="toast" role="status"></div></main>
 <script>
 {
 const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
@@ -105,6 +133,7 @@ function fill(s){
   st=s;const c=s.cfg;gate(false);
   $('sub').textContent=s.setup?'Setup network':'At '+s.ip;
   $('wstate').textContent=s.wifi=='online'?'Connected to '+s.ssid+' ('+s.rssi+' dBm). Address: http://'+s.ip:s.wifi=='connecting'?'Connecting to '+s.ssid+'…':s.wifi=='failed'?'Could not join '+s.ssid+'. Check the password and try again.':'Not set up yet.';
+  dot('wifi',s.wifi=='online'?'ok':s.wifi=='failed'?'warn':'');
   if(s.setup&&s.wifi=='online')$('wstate').textContent+='. You can now rejoin your usual Wi-Fi and open that address.';
   $('screens').innerHTML=s.apps.map((n,i)=>`<label><input type="checkbox" data-i="${i}" ${c.screens>>i&1?'checked':''} ${i==4?'disabled':''}>${esc(n)}</label>`).join('');
   $('bright').value=c.bright;sleepShow(c);document.querySelector(`[name=face][value="${c.face}"]`).checked=true;document.querySelector(`[name=os][value="${c.os}"]`).checked=true;
@@ -140,22 +169,38 @@ $('up').addEventListener('click',()=>{const f=$('fw').files[0];if(!f)return toas
 $('restart').addEventListener('click',()=>api('/api/restart',{method:'POST'}).then(()=>toast('Restarting…')).catch(()=>{}));
 $('forget').addEventListener('click',()=>{if($('forget').dataset.sure){api('/api/forget',{method:'POST'}).then(()=>toast('Erased. Set up Wi-Fi again from the knob.')).catch(()=>{})}else{$('forget').dataset.sure=1;$('forget').textContent='Press again to erase'}});
 const spload=()=>api('/api/spotify').then(s=>{$('spsteps').hidden=s.linked;$('spforget').hidden=!s.linked;if(s.client)$('spid').value=s.client;
-  $('spstate').textContent=s.linked?('Signed in'+(s.days>=0?', renew within '+s.days+' days':'')+(s.device?'. Playing on '+s.device:'')+'.'):(s.problem||'Not signed in. Music on the knob uses your computer\'s media keys until you do.')}).catch(()=>{});
+  dot('spotify',s.linked?(s.problem?'warn':'ok'):'');$('spstate').textContent=s.linked?('Signed in'+(s.days>=0?', renew within '+s.days+' days':'')+(s.device?'. Playing on '+s.device:'')+'.'):(s.problem||'Not signed in. Music on the knob uses your computer\'s media keys until you do.')}).catch(()=>{});
 $('spclient').addEventListener('submit',async e=>{e.preventDefault();try{const r=await api('/api/spotify/begin',{method:'POST',body:JSON.stringify({client:$('spid').value.trim()})});$('splink').href=r.url;$('spgo').hidden=false}catch(x){toast(x.message)}});
 $('spfinish').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/spotify/finish',{method:'POST',body:JSON.stringify({url:$('spurl').value.trim()})});$('spurl').value='';$('spgo').hidden=true;toast('Spotify connected');spload()}catch(x){toast(x.message)}});
 $('spforget').addEventListener('click',()=>api('/api/spotify/forget',{method:'POST'}).then(()=>{toast('Signed out');spload()}).catch(()=>{}));
 let haCur={};
 function haload(){api('/api/ha').then(h=>{haCur=h;$('haurl').value=h.url||'';$('hatok').placeholder=h.token?'Token saved (leave empty to keep it)':'Long-lived access token';
- $('hastate').textContent=h.url?h.status+(h.controls.length?' · '+h.controls.length+' controls':''):'Not set up';$('hapick').hidden=!h.url}).catch(()=>{})}
+ dot('ha',h.connected?'ok':h.url?'warn':'');$('hastate').textContent=h.url?h.status+(h.controls.length?' · '+h.controls.length+' controls':''):'Not set up';$('hapick').hidden=!h.url}).catch(()=>{})}
 $('halink').addEventListener('submit',async e=>{e.preventDefault();try{await api('/api/ha/link',{method:'POST',body:JSON.stringify({url:$('haurl').value.trim(),token:$('hatok').value.trim()})});$('hatok').value='';toast('Home Assistant connected');setTimeout(haload,1500)}catch(x){toast(x.message)}});
 $('hafind').addEventListener('click',async()=>{try{const o=Object.assign({'X-Code':code});const r=await fetch('/api/ha/entities',{headers:o});if(!r.ok)throw new Error(await r.text());
  const l=(await r.text()).split('\n').filter(x=>x.includes('|')).map(x=>{const i=x.indexOf('|');return{id:x.slice(0,i),name:x.slice(i+1)}});
  const ctl=l.filter(e=>/^(light|switch|scene|script|input_boolean|fan)\./.test(e.id)),bell=l.filter(e=>/^(binary_sensor|event)\./.test(e.id)),cam=l.filter(e=>e.id.startsWith('camera.'));
- $('hactl').innerHTML=ctl.map(e=>`<label><input type="checkbox" value="${esc(e.id)}" ${haCur.controls.includes(e.id)?'checked':''}>${esc(e.name)} <span class="note">${esc(e.id)}</span></label>`).join('')||'<p class="note">No lights, switches or scenes found.</p>';
+ const groups=[['Lights',/^light\./],['Switches',/^(switch|input_boolean|fan)\./],['Scenes and scripts',/^(scene|script)\./]];
+ $('hactl').innerHTML=ctl.length?groups.map(([g,re])=>{const l=ctl.filter(e=>re.test(e.id)).sort((a,b)=>a.name.localeCompare(b.name));return l.length?`<div class="grp"><h3>${g}</h3><div class="devs">${l.map(e=>`<label class="dev" data-k="${esc((e.name+' '+e.id).toLowerCase())}"><input type="checkbox" value="${esc(e.id)}" ${haCur.controls.includes(e.id)?'checked':''}><span><b>${esc(e.name)}</b><small>${esc(e.id)}</small></span></label>`).join('')}</div></div>`:''}).join(''):'<p class="note">No lights, switches or scenes found.</p>';
+ $('hafound').hidden=false;$('hasearch').value='';hacount();
  const opt=(a,c)=>'<option value="">None</option>'+a.map(e=>`<option value="${esc(e.id)}" ${e.id==c?'selected':''}>${esc(e.name)}</option>`).join('');
  $('habell').innerHTML=opt(bell,haCur.bell);$('hacam').innerHTML=opt(cam,haCur.cam)}catch(x){toast(x.message)}});
+function hacount(){const n=document.querySelectorAll('#hactl input:checked').length;$('hacount').textContent=n+' of 8 chosen';$('hacount').classList.toggle('full',n>=8);
+ document.querySelectorAll('#hactl input:not(:checked)').forEach(i=>i.disabled=n>=8)}
+$('hactl').addEventListener('change',hacount);
+$('hasearch').addEventListener('input',e=>{const q=e.target.value.trim().toLowerCase();document.querySelectorAll('#hactl .dev').forEach(d=>d.hidden=!!q&&!d.dataset.k.includes(q));
+ document.querySelectorAll('#hactl .grp').forEach(g=>g.hidden=![...g.querySelectorAll('.dev')].some(d=>!d.hidden))});
 $('hasave').addEventListener('click',()=>{const c=[...document.querySelectorAll('#hactl input:checked')].map(i=>i.value);if(c.length>8)return toast('Choose up to 8');
  api('/api/ha/choose',{method:'POST',body:JSON.stringify({controls:c,bell:$('habell').value,cam:$('hacam').value})}).then(()=>{toast('Saved');setTimeout(haload,1500)}).catch(x=>toast(x.message))});
+const TABS=[['knob','Knob'],['wifi','Wi-Fi'],['computer','Computer'],['weather','Weather & time'],['spotify','Spotify'],['ha','Home Assistant'],['device','Device']];
+function tab(t){let cur=t;try{if(!t)cur=sessionStorage.getItem('knobtab')||'knob';sessionStorage.setItem('knobtab',cur)}catch(e){cur=cur||'knob'}
+ document.querySelectorAll('nav.tabs button').forEach(b=>{const on=b.dataset.t==cur;b.setAttribute('aria-selected',on);b.tabIndex=on?0:-1});
+ document.querySelectorAll('section[data-tab]').forEach(s=>s.classList.toggle('show',s.dataset.tab==cur))}
+document.querySelector('nav.tabs').innerHTML=TABS.map(([t,n])=>`<button role="tab" data-t="${t}" aria-selected="false"><span>${n}</span><span class="st" id="st-${t}"></span></button>`).join('');
+document.querySelector('nav.tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(b){tab(b.dataset.t);if(innerWidth<860)scrollTo({top:0})}});
+document.querySelector('nav.tabs').addEventListener('keydown',e=>{if(!['ArrowDown','ArrowUp','ArrowLeft','ArrowRight'].includes(e.key))return;e.preventDefault();const b=[...document.querySelectorAll('nav.tabs button')],i=b.findIndex(x=>x.getAttribute('aria-selected')=='true'),n=b[(i+(e.key=='ArrowDown'||e.key=='ArrowRight'?1:b.length-1))%b.length];tab(n.dataset.t);n.focus()});
+function dot(t,c){const d=$('st-'+t);if(d)d.className='st'+(c?' '+c:'')}
+tab();
 {const m=location.hash.match(/code=(\d{6})/);if(m){code=m[1];try{sessionStorage.setItem('knobcode',code)}catch(x){}history.replaceState(null,'',location.pathname)}}
 load();spload();haload();setInterval(()=>{if(!$('all').hidden)api('/api/state').then(s=>{$('wstate').textContent||fill(s)}).catch(()=>{})},20000);
 }
