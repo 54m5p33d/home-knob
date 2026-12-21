@@ -48,7 +48,7 @@ for attempt in range(25):
     send('selftest'); m = read_until(rb'SELFTEST ([^\r\n]*)', 4)
     if m:
         rep = dict(kv.split('=', 1) for kv in m.group(1).decode().split() if '=' in kv)
-        ready = rep.get('wifi') == '1' and rep.get('weather') == '1' and (rep.get('ha_set') != '1' or rep.get('ha') == '1') and (rep.get('playing') != '1' or rep.get('cover') == '1')
+        ready = rep.get('wifi') == '1' and rep.get('weather') == '1' and (rep.get('ha_set') != '1' or (rep.get('ha') == '1' and rep.get('ha_live') == '1')) and (rep.get('playing') != '1' or rep.get('cover') == '1')
         if ready: break
     time.sleep(3)
 if not rep: fail('no selftest answer from the knob'); print('\nFAILED'); sys.exit(1)
@@ -57,7 +57,7 @@ print(f"  firmware {rep.get('version')}")
 (fail if rep.get('reset') in ('Crash', 'Watchdog') else ok)(f"last start: {rep.get('reset')}")
 (ok if rep.get('wifi') == '1' else fail)('Wi-Fi online')
 (ok if rep.get('weather') == '1' else fail)('weather loaded')
-if rep.get('ha_set') == '1': (ok if rep.get('ha') == '1' else fail)('Home Assistant connected')
+if rep.get('ha_set') == '1': (ok if rep.get('ha') == '1' else fail)('Home Assistant connected'); (ok if rep.get('ha_live') == '1' else fail)('Home Assistant live updates arriving')
 else: warn('Home Assistant not set up: skipped')
 if rep.get('spotify_linked') == '1' and rep.get('playing') == '1': (ok if rep.get('cover') == '1' else fail)('Spotify cover loaded')
 else: warn('Spotify not playing: cover check skipped')
@@ -110,6 +110,7 @@ for name, n in screens:
     open(os.path.join(OUT, name + '.raw'), 'wb').write(d)
     lit, thumb = score(d)
     if lit < 0.01: fail(f'screen {name} is blank'); continue
+    if name in ('music', 'home', 'clock-digital', 'clock-round'): ok(f'screen {name} renders'); continue   # content changes all the time: only checked for not being blank
     ref = os.path.join(REF, name + '.json')
     if update or not os.path.exists(ref): json.dump(thumb, open(ref, 'w')); ok(f'screen {name} renders (reference saved)'); continue
     old = json.load(open(ref)); diff = sum(abs(a - b) for a, b in zip(thumb, old)) / len(thumb)

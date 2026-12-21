@@ -16,7 +16,7 @@
 #include "knob.h"
 #include "icons.h"
 
-#define VERSION "0.13"
+#define VERSION "1.0"
 #ifndef FORCE_PROGRAMMING
 #define FORCE_PROGRAMMING 0
 #endif
@@ -1125,8 +1125,8 @@ static void tick(void) {
     static int64_t next; if (t >= next && pw != OFF) { next = t + 200000; if (cur != A_ALERT) app[cur].refresh(); }
     if (save_at && t > save_at) { save_at = 0; cfg_save(); }
     static int64_t rep; if (t - rep > 10 * SEC) {
-        rep = t; LOG("status v" VERSION " reset=%d up=%llds screen=%s pw=%d idle=%d lat_avg=%lu max=%lu n=%lu us feed_avg=%lu max=%lu us late=%lu i2c_err=%lu int=%u psram=%u", (int)esp_reset_reason(), t / SEC, app[cur].name, pw, st.idle, (unsigned long)(dstat.lat_n ? dstat.lat_sum / dstat.lat_n : 0), (unsigned long)dstat.lat_max, (unsigned long)dstat.lat_n,
-            (unsigned long)(dstat.isr_n ? dstat.isr_sum / dstat.isr_n : 0), (unsigned long)dstat.isr_max, (unsigned long)dstat.late, (unsigned long)i2c_errors, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
+        rep = t; LOG("status v" VERSION " reset=%d up=%llds screen=%s pw=%d idle=%d lat_avg=%lu max=%lu n=%lu us feed_avg=%lu max=%lu us late=%lu i2c_err=%lu int=%u min=%u psram=%u", (int)esp_reset_reason(), t / SEC, app[cur].name, pw, st.idle, (unsigned long)(dstat.lat_n ? dstat.lat_sum / dstat.lat_n : 0), (unsigned long)dstat.lat_max, (unsigned long)dstat.lat_n,
+            (unsigned long)(dstat.isr_n ? dstat.isr_sum / dstat.isr_n : 0), (unsigned long)dstat.isr_max, (unsigned long)dstat.late, (unsigned long)i2c_errors, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_free_size(MALLOC_CAP_SPIRAM));
         dstat.lat_n = dstat.lat_sum = dstat.lat_max = dstat.isr_max = dstat.isr_sum = dstat.isr_n = 0;
     }
 }
@@ -1136,8 +1136,8 @@ static void ui_task(void *arg) {
     display_lvgl();
     for (int i = 0; i < SCREENS; i++) { scr[i] = lv_obj_create(NULL); lv_obj_remove_flag(scr[i], LV_OBJ_FLAG_SCROLLABLE); app[i].build(scr[i]); }
     for (int i = 0; i < SCREENS; i++) app[i].refresh();
-    lv_screen_load(scr[A_HOME]); lv_refr_now(NULL); backlight_to(cfg.bright, 0); LOG("first picture at %lld ms", NOW() / 1000);
-    input_start(); bool hid = usb_start(prog || FORCE_PROGRAMMING); console_start(!hid); LOG("usb %s", hid ? "computer control" : "programming mode"); esp_ota_mark_app_valid_cancel_rollback(); last_input = NOW();
+    lv_screen_load(scr[A_HOME]); lv_refr_now(NULL); backlight_to(cfg.bright, 0); LOG("first picture at %lld ms, internal free %u, lowest %u", NOW() / 1000, (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
+    input_start(); bool hid = usb_start(prog || FORCE_PROGRAMMING); console_start(!hid); LOG("usb %s, internal lowest %u", hid ? "computer control" : "programming mode", (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL)); esp_ota_mark_app_valid_cancel_rollback(); last_input = NOW();
     bool swallow = false;   // a press that only woke the screen: ignore the rest of it
     for (;;) {
         ev_t e; uint32_t w = lv_timer_handler();
@@ -1167,7 +1167,7 @@ static void ui_task(void *arg) {
 }
 static void start(void *arg) {
     input_i2c(); input_expander(0xFF); vTaskDelay(pdMS_TO_TICKS(20)); input_expander(0xFF & ~0x11); vTaskDelay(pdMS_TO_TICKS(20)); input_expander(0xFF); vTaskDelay(pdMS_TO_TICKS(120));
-    display_start(); input_expander(0xFF & ~0x08); LOG("boot: display ready, internal free %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL));
+    display_start(); input_expander(0xFF & ~0x08); LOG("boot: display ready, internal free %u, lowest %u", (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL));
     if (xTaskCreatePinnedToCore(ui_task, "ui", 24576, NULL, 5, NULL, 1) != pdPASS) LOG("boot: no memory for the screen task"); vTaskDelete(NULL);
 }
 void app_main(void) {

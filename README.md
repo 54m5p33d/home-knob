@@ -6,6 +6,7 @@ Custom firmware for the Elecrow CrowPanel 2.1" ESP32-S3 rotary display: 480 × 4
 <p align="center"><img src="docs/images/hero.png" alt="Round clock with rain arc, hourly forecast, home launcher and timer" width="100%"></p>
 
 <p align="center">
+<img alt="Version 1.0" src="https://img.shields.io/badge/version-1.0-FF6838">
 <img alt="ESP-IDF 5.5" src="https://img.shields.io/badge/ESP--IDF-5.5-E7352C">
 <img alt="LVGL 9.3" src="https://img.shields.io/badge/LVGL-9.3-2E6BD7">
 <img alt="ESP32-S3" src="https://img.shields.io/badge/chip-ESP32--S3-555">
@@ -65,7 +66,7 @@ Open `helper/build/Knob Helper.app`. It offers to move itself into the Applicati
 ## Getting started
 
 1. Install [ESP-IDF 5.5](https://docs.espressif.com/projects/esp-idf/en/v5.5/esp32s3/get-started/).
-2. Build and flash. See [docs/SETUP.md](docs/SETUP.md) for the details, including how to back up the factory firmware first.
+2. Flash `home-knob-1.0-full.bin` from the [latest release](../../releases/latest), or build and flash it yourself. See [docs/SETUP.md](docs/SETUP.md) for the details, including how to back up the factory firmware first.
 3. On the knob, open **Settings → Wi-Fi** and scan the QR code with your phone to join the knob's setup network and pick your Wi-Fi.
 4. Open **Settings → Settings page** for an address and a code. Use the page to set weather location, time zone, which screens appear, sleep times, Spotify and Home Assistant.
 

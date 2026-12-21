@@ -62,8 +62,8 @@ helper_t helper; volatile bool web_request, web_close_request;
 static void selftest(void) {   // one line for tools/smoke.py: what must be true after every flash
     static const char *const tasks[] = {"ui", "input", "cloud", "cover", "ha", "hid"}; char missing[64] = "";
     for (int i = 0; i < 6; i++) if (!xTaskGetHandle(tasks[i])) { if (*missing) strlcat(missing, ",", sizeof missing); strlcat(missing, tasks[i], sizeof missing); }
-    printf("SELFTEST version=%s reset=%s missing_tasks=%s wifi=%d weather=%d spotify_linked=%d playing=%d cover=%d ha_set=%d ha=%d web=%d int_free=%u int_min=%u sockets=%d/%d late=%lu i2c_err=%lu helper=%d\n",
-        knob_version, reset_text(), *missing ? missing : "none", net.state == NET_ONLINE, weather.valid, spotify.linked, spotify.active, spotify.cover_ok, ha.configured, ha.connected, net.web,
+    printf("SELFTEST version=%s reset=%s missing_tasks=%s wifi=%d weather=%d spotify_linked=%d playing=%d cover=%d ha_set=%d ha=%d ha_live=%d web=%d int_free=%u int_min=%u sockets=%d/%d late=%lu i2c_err=%lu helper=%d\n",
+        knob_version, reset_text(), *missing ? missing : "none", net.state == NET_ONLINE, weather.valid, spotify.linked, spotify.active, spotify.cover_ok, ha.configured, ha.connected, !ha.n || ha.it[0].known, net.web,
         (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL), (unsigned)heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL), sockets_used(), CONFIG_LWIP_MAX_SOCKETS,
         (unsigned long)dstat.late, (unsigned long)i2c_errors, HELPER_ON());
     fflush(stdout);

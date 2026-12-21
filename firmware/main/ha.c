@@ -50,7 +50,7 @@ static void kinds(void) {
 }
 
 // ---- state from Home Assistant
-static void apply(cJSON *s, cJSON *from) {
+__attribute__((unused)) static void apply(cJSON *s, cJSON *from) {
     const char *id = cJSON_GetStringValue(cJSON_GetObjectItem(s, "entity_id")), *st = cJSON_GetStringValue(cJSON_GetObjectItem(s, "state"));
     if (!id || !st) return; cJSON *at = cJSON_GetObjectItem(s, "attributes"); const char *fn = cJSON_GetStringValue(cJSON_GetObjectItem(at, "friendly_name"));
     if (!strcmp(id, bell_id)) {
@@ -69,10 +69,34 @@ static void apply(cJSON *s, cJSON *from) {
         }
     }
 }
+// subscribe_entities sends short keys: "s" state, "a" attributes; changes come as "+" (new values) and "-" (removed attributes)
+static char bell_state[40];
+static void compact(const char *id, cJSON *s, cJSON *a, cJSON *removed, bool initial) {
+    if (!id) return; const char *st = cJSON_GetStringValue(s), *fn = cJSON_GetStringValue(cJSON_GetObjectItem(a, "friendly_name"));
+    if (!strcmp(id, bell_id)) {
+        if (fn) strlcpy(ha.bell_name, fn, sizeof ha.bell_name);
+        if (!st) return;
+        bool ring = !initial && (!strncmp(id, "binary_sensor.", 14) ? !strcmp(st, "on") && strcmp(bell_state, "on") : strcmp(st, "unavailable") && strcmp(st, "unknown") && strcmp(bell_state, st));
+        strlcpy(bell_state, st, sizeof bell_state);
+        if (ring) { ha.ring_seq++; want_photo = true; photo_until = NOW() + 40000000; LOG("doorbell"); }
+        return;
+    }
+    for (int i = 0; i < ha.n; i++) if (!strcmp(ha.it[i].id, id)) {
+        ha_item_t *it = &ha.it[i]; it->known = true; if (fn) strlcpy(it->name, fn, sizeof it->name);
+        if (st) { it->avail = strcmp(st, "unavailable") != 0; it->on = !strcmp(st, "on"); }
+        if (it->kind == HA_LIGHT) {
+            cJSON *b = cJSON_GetObjectItem(a, "brightness"), *modes = cJSON_GetObjectItem(a, "supported_color_modes"), *r;
+            if (cJSON_IsNumber(b)) { it->bright = (b->valueint * 100 + 127) / 255; it->dimmable = true; }
+            for (int k = 0; k < cJSON_GetArraySize(modes); k++) if (strcmp(cJSON_GetStringValue(cJSON_GetArrayItem(modes, k)) ?: "onoff", "onoff")) it->dimmable = true;
+            cJSON_ArrayForEach(r, removed) if (!strcmp(cJSON_GetStringValue(r) ?: "", "brightness")) it->bright = 0;
+            if (!it->on) it->bright = 0;
+        }
+    }
+}
 static void ws_send(const char *s) { if (ws && esp_websocket_client_is_connected(ws)) esp_websocket_client_send_text(ws, s, strlen(s), pdMS_TO_TICKS(1000)); }
-static void subscribe(void) {
-    cJSON *j = cJSON_CreateObject(); sub_id = next_id++; cJSON_AddNumberToObject(j, "id", sub_id); cJSON_AddStringToObject(j, "type", "subscribe_trigger");
-    cJSON *t = cJSON_AddObjectToObject(j, "trigger"); cJSON_AddStringToObject(t, "platform", "state"); cJSON *l = cJSON_AddArrayToObject(t, "entity_id");
+static void subscribe(void) {   // subscribe_entities works for non-admin users (subscribe_trigger does not) and starts with the current states
+    cJSON *j = cJSON_CreateObject(); sub_id = next_id++; cJSON_AddNumberToObject(j, "id", sub_id); cJSON_AddStringToObject(j, "type", "subscribe_entities");
+    cJSON *l = cJSON_AddArrayToObject(j, "entity_ids");
     for (int i = 0; i < ha.n; i++) cJSON_AddItemToArray(l, cJSON_CreateString(ha.it[i].id));
     if (bell_id[0]) cJSON_AddItemToArray(l, cJSON_CreateString(bell_id));
     if (cJSON_GetArraySize(l)) { char *s = cJSON_PrintUnformatted(j); ws_send(s); free(s); }
@@ -85,8 +109,10 @@ static void handle(const char *m) {
     else if (!strcmp(type, "auth_ok")) { ha.connected = true; bad_token = false; snprintf(ha.status, sizeof ha.status, "Connected"); subscribe(); want_states = true; LOG("home assistant connected"); }
     else if (!strcmp(type, "auth_invalid")) { ha.connected = false; bad_token = true; snprintf(ha.status, sizeof ha.status, "The token was not accepted"); LOG("home assistant: token not accepted"); }
     else if (!strcmp(type, "event") && cJSON_GetObjectItem(j, "id") && cJSON_GetObjectItem(j, "id")->valueint == sub_id) {
-        cJSON *tr = cJSON_GetObjectItem(cJSON_GetObjectItem(cJSON_GetObjectItem(j, "event"), "variables"), "trigger");
-        apply(cJSON_GetObjectItem(tr, "to_state"), cJSON_GetObjectItem(tr, "from_state"));
+        cJSON *ev = cJSON_GetObjectItem(j, "event"), *e;
+        cJSON_ArrayForEach(e, cJSON_GetObjectItem(ev, "a")) compact(e->string, cJSON_GetObjectItem(e, "s"), cJSON_GetObjectItem(e, "a"), NULL, true);   // current states
+        cJSON_ArrayForEach(e, cJSON_GetObjectItem(ev, "c")) { cJSON *plus = cJSON_GetObjectItem(e, "+");                                          // changes
+            compact(e->string, cJSON_GetObjectItem(plus, "s"), cJSON_GetObjectItem(plus, "a"), cJSON_GetObjectItem(cJSON_GetObjectItem(e, "-"), "a"), false); }
     } else if (!strcmp(type, "result") && !cJSON_IsTrue(cJSON_GetObjectItem(j, "success"))) {
         cJSON *e = cJSON_GetObjectItem(j, "error"); LOG("home assistant refused: %s", cJSON_GetStringValue(cJSON_GetObjectItem(e, "message")) ?: "?");
     }
@@ -119,8 +145,8 @@ static void ws_open(void) {
 void ha_toggle(int i) { if (q && i >= 0 && i < ha.n) { ha_cmd_t c = {i, 0, false}; xQueueSend(q, &c, 0); } }
 void ha_dim(int i, int pct) { if (q && i >= 0 && i < ha.n) { ha_cmd_t c = {i, pct, true}; xQueueSend(q, &c, 0); } }
 void ha_debug(void) {   // tests: what the link is doing (never prints the token)
-    const char *h = strstr(url, "://"); LOG("ha: configured=%d connected=%d ws=%s status='%s' scheme=%.5s host_len=%d controls=%d bell=%d cam=%d online=%d",
-        ha.configured, ha.connected, ws ? (esp_websocket_client_is_connected(ws) ? "open" : "closed") : "none", ha.status, url, h ? (int)strlen(h + 3) : 0, ha.n, ha.bell_set, ha.cam_set, net.state == NET_ONLINE);
+    const char *h = strstr(url, "://"); LOG("ha: configured=%d connected=%d ws=%s status='%s' scheme=%.5s host_len=%d controls=%d bell=%d cam=%d online=%d first_known=%d first_on=%d bell_state=%s",
+        ha.configured, ha.connected, ws ? (esp_websocket_client_is_connected(ws) ? "open" : "closed") : "none", ha.status, url, h ? (int)strlen(h + 3) : 0, ha.n, ha.bell_set, ha.cam_set, net.state == NET_ONLINE, ha.n ? ha.it[0].known : -1, ha.n ? ha.it[0].on : -1, bell_state[0] ? "set" : "none");
 }
 void ha_ring_test(void) { ha.ring_seq++; want_photo = true; photo_until = NOW() + 40000000; }
 static void call(int i, const char *service, int pct) {
@@ -155,7 +181,7 @@ static void photo(http_conn_t *cn, http_resp_t *r) {
     pk = k; ha.photo = &pdsc[k]; ha.photo_seq++; LOG("doorbell picture %dx%d in %lld ms", w, h, (NOW() - t0) / 1000);
 }
 
-static void states(http_conn_t *cn, http_resp_t *r) {   // starting values, by plain HTTP
+__attribute__((unused)) static void states(http_conn_t *cn, http_resp_t *r) {   // starting values, by plain HTTP
     for (int i = 0; i < ha.n; i++) {
         char u[200]; snprintf(u, sizeof u, "%s/api/states/%s", url, ha.it[i].id);
         if (http_request(cn, "GET", u, tok, NULL, NULL, r) && r->status == 200) { cJSON *j = cJSON_Parse(r->buf); if (j) apply(j, NULL); cJSON_Delete(j); }
@@ -177,7 +203,7 @@ static void task(void *arg) {
         bool online = net.state == NET_ONLINE;
         if (restart || online != was_online) { restart = false; was_online = online; bad_token = false; if (cn.h) { esp_http_client_cleanup(cn.h); cn.h = NULL; } ws_open(); continue; }
         if (!ha.configured || !online) continue;
-        if (want_states && ha.connected) { want_states = false; states(&cn, &r); http_close(&cn); }
+        if (want_states && ha.connected) { want_states = false; }   // subscribe_entities sends the starting states itself
         if (cam_id[0] && (want_photo || (bell_visible && NOW() < photo_until && NOW() > next_photo))) { want_photo = false; next_photo = NOW() + 2000000; photo(&cn, &r); }
         if (cn.h && !bell_visible && !want_photo) http_close(&cn);   // keep the camera connection only while the doorbell screen is up
     }
