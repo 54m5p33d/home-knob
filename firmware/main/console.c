@@ -56,7 +56,11 @@ helper_t helper;
 static void helper_line(const char *s) {   // from Knob Helper on the Mac
     int a, b, c, j, n = 0; long long st, en; helper.seen = esp_timer_get_time();
     if (sscanf(s, "clock %lld", &st) == 1 && st > 1700000000) { struct timeval v = {.tv_sec = st}; settimeofday(&v, NULL); }
-    else if (sscanf(s, "stat %d %d %d", &a, &b, &c) == 3) { helper.cpu = a; helper.mem = b; helper.bat = c; }
+    else if (sscanf(s, "stat %d %d %d", &a, &b, &c) == 3) {   // cpu %, memory %, battery % (-1: none), then download and upload in kbit/s
+        int d = 0, u = 0; sscanf(s, "stat %*d %*d %*d %d %d", &d, &u); helper.cpu = a; helper.mem = b; helper.bat = c; helper.down = d; helper.up = u;
+        int v[4] = {a, b, c, d}; for (int k = 0; k < 4; k++) { memmove(helper.hist[k], helper.hist[k] + 1, (HIST - 1) * sizeof(int32_t)); helper.hist[k][HIST - 1] = v[k]; }
+        if (helper.hn < HIST) helper.hn++; helper.stat_seq++;
+    }
     else if (!strcmp(s, "evt none")) { helper.has_evt = false; helper.evt_seq++; }
     else if (sscanf(s, "evt %lld %lld %d %n", &st, &en, &j, &n) == 3 && n) { helper.ev_start = st; helper.ev_end = en; helper.join = j; strlcpy(helper.title, s + n, sizeof helper.title); helper.has_evt = true; helper.evt_seq++; }
     else if (sscanf(s, "app %d", &a) == 1 && a >= 0 && a < 4) { helper.app = a; helper.app_seq++; }

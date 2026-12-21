@@ -85,6 +85,24 @@ final class Stats {
         let page = Double(vm_kernel_page_size), used = Double(UInt64(v.active_count) + UInt64(v.wire_count) + UInt64(v.compressor_page_count)) * page
         return Int((used / Double(ProcessInfo.processInfo.physicalMemory) * 100).rounded())
     }
+    private var lastBytes: (UInt64, UInt64, Date)?
+    func network() -> (Int, Int) {   // kilobits per second, down and up, over Wi-Fi and Ethernet
+        var inB: UInt64 = 0, outB: UInt64 = 0, list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return (0, 0) }
+        defer { freeifaddrs(list) }
+        var p: UnsafeMutablePointer<ifaddrs>? = first
+        while let a = p {
+            let name = String(cString: a.pointee.ifa_name)
+            if name.hasPrefix("en"), let addr = a.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_LINK), let d = a.pointee.ifa_data {
+                let data = d.assumingMemoryBound(to: if_data.self).pointee; inB += UInt64(data.ifi_ibytes); outB += UInt64(data.ifi_obytes)
+            }
+            p = a.pointee.ifa_next
+        }
+        let now = Date(); defer { lastBytes = (inB, outB, now) }
+        guard let l = lastBytes, now.timeIntervalSince(l.2) > 0.5, inB >= l.0, outB >= l.1 else { return (0, 0) }
+        let t = now.timeIntervalSince(l.2)
+        return (Int(Double(inB - l.0) * 8 / 1000 / t), Int(Double(outB - l.1) * 8 / 1000 / t))
+    }
     func battery() -> Int {   // -1: no battery (desktop Mac)
         guard let blob = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(), let list = IOPSCopyPowerSourcesList(blob)?.takeRetainedValue() as? [CFTypeRef] else { return -1 }
         for ps in list {
@@ -178,8 +196,9 @@ final class Helper: NSObject, NSApplicationDelegate {
     func received(_ line: String) {
         guard line.hasPrefix("HELPER ") else { return }   // everything else is the knob's own log
         if line == "HELPER join", let u = cal.joinURL { NSWorkspace.shared.open(u) }
+        if line == "HELPER monitor" { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")) }
     }
-    func sendStats() { guard port.isOpen else { return }; port.send("stat \(stats.cpu()) \(stats.memory()) \(stats.battery())") }
+    func sendStats() { guard port.isOpen else { return }; let n = stats.network(); port.send("stat \(stats.cpu()) \(stats.memory()) \(stats.battery()) \(n.0) \(n.1)") }
     func sendEvent(force: Bool) {
         let e = cal.next(); cal.joinURL = e.flatMap(Meetings.link)
         var msg = "evt none"

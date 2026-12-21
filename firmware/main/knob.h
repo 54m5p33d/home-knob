@@ -119,7 +119,8 @@ void input_flush(void);
 bool input_more_turns(int *d);   // add turns already waiting, so a fast spin draws once
 
 // The Mac helper (Knob Helper), over the USB serial port: next meeting, stats, the app in front
-typedef struct { volatile int64_t seen; int cpu, mem, bat; bool has_evt, join; int64_t ev_start, ev_end; char title[84]; int app; uint32_t app_seq, evt_seq; } helper_t;
+#define HIST 60   // two minutes of stats, one sample every 2 s
+typedef struct { volatile int64_t seen; int cpu, mem, bat, down, up; int32_t hist[4][HIST]; int hn; uint32_t stat_seq; bool has_evt, join; int64_t ev_start, ev_end; char title[84]; int app; uint32_t app_seq, evt_seq; } helper_t;
 extern helper_t helper;
 #define HELPER_ON() (helper.seen && esp_timer_get_time() - helper.seen < 15000000)
 

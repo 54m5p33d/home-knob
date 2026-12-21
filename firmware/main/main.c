@@ -16,7 +16,7 @@
 #include "knob.h"
 #include "icons.h"
 
-#define VERSION "0.9"
+#define VERSION "0.10"
 #ifndef FORCE_PROGRAMMING
 #define FORCE_PROGRAMMING 0
 #endif
@@ -52,7 +52,7 @@ static int cur = A_HOME;
 static struct {
     bool idle; int sel;                                  // Home
     int left_ms, total_ms; bool run; int64_t end;        // Timer
-    int set_page, tool, call_page, wx_page, sleep_edit, ha_page, pc_page; bool set_edit; int64_t note_until, leave_armed; char note[32];
+    int set_page, tool, call_page, wx_page, sleep_edit, ha_page, pc_page, pc_stat; bool set_edit; int64_t note_until, leave_armed; char note[32];
 } st = {.sel = A_TIMER, .left_ms = 25 * 60000, .total_ms = 25 * 60000};
 static int64_t save_at;
 cfg_t cfg = {.bright = 70, .screens = 31, .tz = "CET-1CEST,M3.5.0,M10.5.0/3"}, cfg_web; volatile bool cfg_web_pending;
@@ -674,28 +674,53 @@ static void bell_refresh(void) {
 static void bell_press(void) { bell_visible = false; show(bell_back); }
 static bool bell_tap(int x, int y) { bell_press(); return true; }
 
-// ---- Computer: the next meeting with Join, and the Mac's CPU, memory and battery (from Knob Helper)
-static lv_obj_t *p_pg[2], *p_msg, *p_dot[2], *p_dots, *p_title, *p_when, *p_count, *p_join, *p_jlab, *p_arc[3], *p_val[3], *p_lab[3]; static int64_t p_join_until;
+// ---- Computer (from Knob Helper on the Mac): the next meeting with Join, an overview of four stats,
+// and one live view per stat with its last two minutes drawn behind the number.
+static lv_obj_t *p_pg[3], *p_msg, *p_dot[6], *p_dots, *p_title, *p_when, *p_count, *p_join, *p_jlab;
+static lv_obj_t *p_ov[4], *p_ovl[4], *p_big, *p_name, *p_unit, *p_chart; static int64_t p_join_until, p_note_until; static char p_note[40];
+static const char *const st_name[] = {"CPU", "Memory", "Battery", "Network"};
+static int pc_stats(int *k) { int n = 0; for (int i = 0; i < 4; i++) if (i != 2 || helper.bat >= 0) k[n++] = i; return n; }   // no battery page on a desktop Mac
+static int pc_pages(void) { int k[4]; return 2 + pc_stats(k); }
+static int pc_stat_of_page(void) { int k[4]; pc_stats(k); return st.pc_page >= 2 ? k[st.pc_page - 2] : -1; }
+static void netval(int kbps, char *v, size_t n, const char **unit) { if (kbps >= 1000) { snprintf(v, n, "%d", (kbps + 500) / 1000); *unit = "Mbit/s"; } else { snprintf(v, n, "%d", kbps); *unit = "kbit/s"; } }
+static void chart_draw(lv_event_t *e) {   // the stat's history as a soft filled area across the bottom of the screen
+    int k = pc_stat_of_page(); if (k < 0 || helper.hn < 2) return; lv_layer_t *l = lv_event_get_layer(e);
+    int n = helper.hn, top = 100; const int32_t *h = helper.hist[k] + HIST - n;
+    if (k == 3) { top = 1000; for (int i = 0; i < n; i++) if (h[i] > top) top = h[i]; top = top * 5 / 4; }
+    int yy[HIST], x0 = W - (n - 1) * W / (HIST - 1);
+    for (int i = 0; i < n; i++) yy[i] = 470 - (int)((int64_t)LV_CLAMP(0, h[i], top) * 170 / top);
+    lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r); r.bg_color = C(IRIS); r.bg_opa = 46;
+    for (int x = x0; x < W; x += 3) {
+        float f = (x - x0) * (HIST - 1) / (float)W; int i = (int)f; if (i >= n - 1) i = n - 2; float t = f - i; int y = yy[i] + (int)((yy[i + 1] - yy[i]) * t);
+        lv_area_t a = {x, y, x + 2, H - 1}; lv_draw_rect(l, &r, &a);
+    }
+    lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d); d.color = C(IRIS); d.width = 3; d.round_start = d.round_end = 1;
+    for (int i = 0; i + 1 < n; i++) { d.p1.x = x0 + i * W / (HIST - 1); d.p1.y = yy[i]; d.p2.x = x0 + (i + 1) * W / (HIST - 1); d.p2.y = yy[i + 1]; lv_draw_line(l, &d); }
+}
 static void pc_build(lv_obj_t *s) {
-    lv_obj_set_style_bg_color(s, C(BG), 0); for (int i = 0; i < 2; i++) p_pg[i] = group(s);
+    lv_obj_set_style_bg_color(s, C(BG), 0); for (int i = 0; i < 3; i++) p_pg[i] = group(s);
     lv_obj_t *p = p_pg[0]; put(text(p, &c20, TXT3, -150), "Next meeting");
     p_title = text(p, &h28, 0xFFFFFF, -100); lv_obj_set_width(p_title, 330); lv_label_set_long_mode(p_title, LV_LABEL_LONG_DOT); lv_obj_set_height(p_title, 2 * lv_font_get_line_height(&h28)); lv_obj_align(p_title, LV_ALIGN_CENTER, 0, -92);
     p_when = text(p, &c20, TXT2, -34); p_count = text(p, &l26, IRIS, 4);
     lv_obj_t *g; p_join = round_button(p, 96, GREEN, &ic_camera, 86, &g); p_jlab = text(p, &c20, TXT2, 150);
-    p = p_pg[1]; put(text(p, &c20, TXT3, -150), "This Mac"); static const char *const lab[] = {"CPU", "Memory", "Battery"};
-    for (int i = 0; i < 3; i++) {
-        p_arc[i] = lv_arc_create(p); lv_obj_set_size(p_arc[i], 120, 120); lv_obj_align(p_arc[i], LV_ALIGN_CENTER, (i - 1) * 132, -10); lv_obj_remove_style(p_arc[i], NULL, LV_PART_KNOB); lv_obj_remove_flag(p_arc[i], LV_OBJ_FLAG_CLICKABLE);
-        lv_arc_set_rotation(p_arc[i], 135); lv_arc_set_bg_angles(p_arc[i], 0, 270); lv_arc_set_range(p_arc[i], 0, 100);
-        lv_obj_set_style_arc_width(p_arc[i], 8, LV_PART_MAIN); lv_obj_set_style_arc_width(p_arc[i], 8, LV_PART_INDICATOR); lv_obj_set_style_arc_color(p_arc[i], C(TRACK), LV_PART_MAIN); lv_obj_set_style_arc_color(p_arc[i], C(IRIS), LV_PART_INDICATOR);
-        p_val[i] = text(p, &l26, 0xFFFFFF, -10); lv_obj_align(p_val[i], LV_ALIGN_CENTER, (i - 1) * 132, -10); p_lab[i] = text(p, &c20, TXT3, 66); lv_obj_align(p_lab[i], LV_ALIGN_CENTER, (i - 1) * 132, 66); put(p_lab[i], lab[i]);
-    }
-    p_msg = text(s, &l26, TXT2, 0); lv_obj_set_style_text_line_space(p_msg, 6, 0); p_dots = pills(s, p_dot, 2, 186);
+    p = p_pg[1];   // overview: four numbers in a quartered circle
+    lv_obj_t *hl = lv_obj_create(p); lv_obj_remove_style_all(hl); lv_obj_set_size(hl, 300, 1); lv_obj_set_style_bg_opa(hl, 255, 0); lv_obj_set_style_bg_color(hl, C(HAIR), 0); lv_obj_align(hl, LV_ALIGN_CENTER, 0, 4);
+    lv_obj_t *vl = lv_obj_create(p); lv_obj_remove_style_all(vl); lv_obj_set_size(vl, 1, 280); lv_obj_set_style_bg_opa(vl, 255, 0); lv_obj_set_style_bg_color(vl, C(HAIR), 0); lv_obj_align(vl, LV_ALIGN_CENTER, 0, 4);
+    for (int i = 0; i < 4; i++) { int x = i % 2 ? 92 : -92, y = i > 1 ? 74 : -78;
+        p_ov[i] = tnum(p, &n84, 0xFFFFFF, y - 8); lv_obj_set_width(p_ov[i], 180); lv_obj_align(p_ov[i], LV_ALIGN_CENTER, x, y - 8);
+        p_ovl[i] = text(p, &c20, TXT2, y + 40); lv_obj_align(p_ovl[i], LV_ALIGN_CENTER, x, y + 40); }
+    p = p_pg[2];   // one stat, live
+    p_chart = lv_obj_create(p); lv_obj_remove_style_all(p_chart); lv_obj_set_size(p_chart, W, H); lv_obj_add_event_cb(p_chart, chart_draw, LV_EVENT_DRAW_MAIN, NULL);
+    p_name = text(p, &l26, TXT2, -132); p_big = tnum(p, &n136, 0xFFFFFF, -34); p_unit = text(p, &c20, TXT3, 40);
+    p_msg = text(s, &l26, TXT2, 0); lv_obj_set_style_text_line_space(p_msg, 6, 0); p_dots = pills(s, p_dot, 6, 186);
 }
 static void pc_refresh(void) {
-    bool on = HELPER_ON(); vis(p_msg, !on); for (int i = 0; i < 2; i++) vis(p_pg[i], on && st.pc_page == i); vis(p_dots, on); dots(p_dot, 2, st.pc_page);
+    bool on = HELPER_ON(); int np = pc_pages(); if (st.pc_page >= np) st.pc_page = np - 1;
+    int view = st.pc_page < 2 ? st.pc_page : 2, k = pc_stat_of_page();
+    vis(p_msg, !on); for (int i = 0; i < 3; i++) vis(p_pg[i], on && view == i); vis(p_dots, on); for (int i = 0; i < 6; i++) vis(p_dot[i], i < np); dots(p_dot, np, st.pc_page);
     if (!on) { put(p_msg, "Install Knob Helper\non your Mac"); return; }
-    char b[64];
-    if (st.pc_page == 0) {
+    char b[64]; const char *unit;
+    if (view == 0) {
         bool has = helper.has_evt; vis(p_join, has && helper.join); vis(p_when, has); vis(p_count, has);
         if (!has) { put(p_title, "No more meetings today"); put(p_jlab, ""); return; }
         put(p_title, helper.title);
@@ -703,23 +728,37 @@ static void pc_refresh(void) {
         snprintf(b, sizeof b, "%s–%s", x, y); put(p_when, b);
         int64_t now = time(NULL); long m = (long)((helper.ev_start - now + 59) / 60), left = (long)((helper.ev_end - now + 59) / 60);
         if (now >= helper.ev_start) snprintf(b, sizeof b, "Now  ·  %ld min left", left); else if (m >= 120) snprintf(b, sizeof b, "In %ld h %ld min", m / 60, m % 60); else snprintf(b, sizeof b, "In %ld min", m);
-        put(p_count, b);
-        lv_obj_set_style_text_color(p_count, C(now >= helper.ev_start - 120 ? GREEN : IRIS), 0);
+        put(p_count, b); lv_obj_set_style_text_color(p_count, C(now >= helper.ev_start - 120 ? GREEN : IRIS), 0);
         put(p_jlab, !helper.join ? "No meeting link" : NOW() < p_join_until ? "Opening on your Mac" : "Press to join");
+    } else if (view == 1) {
+        int v[4] = {helper.cpu, helper.mem, helper.bat, helper.down};
+        for (int i = 0; i < 4; i++) {
+            if (i == 3) { netval(v[3], b, sizeof b, &unit); tnum_set(p_ov[i], b); char u[32]; snprintf(u, sizeof u, "%s down", unit); put(p_ovl[i], u); }
+            else { if (v[i] >= 0) snprintf(b, sizeof b, "%d", v[i]); else snprintf(b, sizeof b, "-"); tnum_set(p_ov[i], b); snprintf(b, sizeof b, "%s %%", st_name[i]); put(p_ovl[i], i == 2 && v[i] < 0 ? "No battery" : b); }
+            tnum_color(p_ov[i], (i < 2 && v[i] >= 85) || (i == 2 && v[i] >= 0 && v[i] <= 15) ? EMBER : i == st.pc_stat ? IRIS : 0xFFFFFF);
+        }
     } else {
-        int v[3] = {helper.cpu, helper.mem, helper.bat};
-        for (int i = 0; i < 3; i++) { bool ok = v[i] >= 0; if (ok) snprintf(b, sizeof b, "%d%%", v[i]); put(p_val[i], ok ? b : "–"); arc_to(p_arc[i], ok ? v[i] : 0, cur == A_PC);
-            lv_obj_set_style_arc_color(p_arc[i], C(i < 2 && v[i] >= 85 ? EMBER : i == 2 && ok && v[i] <= 15 ? RED : IRIS), LV_PART_INDICATOR); }
-        put(p_lab[2], helper.bat >= 0 ? "Battery" : "No battery");
+        static uint32_t drawn; if (drawn != helper.stat_seq) { drawn = helper.stat_seq; lv_obj_invalidate(p_chart); }
+        st.pc_stat = k; put(p_name, NOW() < p_note_until ? p_note : st_name[k]);
+        if (k == 3) { netval(helper.down, b, sizeof b, &unit); tnum_set(p_big, b); char u[48], up[16]; const char *uu; netval(helper.up, up, sizeof up, &uu); snprintf(u, sizeof u, "%s down  ·  %s %s up", unit, up, uu); put(p_unit, u); }
+        else { snprintf(b, sizeof b, "%d", (int)helper.hist[k][HIST - 1]); tnum_set(p_big, b); put(p_unit, k == 2 ? "percent charged" : "percent"); }
     }
 }
 static void pc_turn(int d) { page(d > 0 ? 1 : -1); }
 static void pc_press(void) {
-    if (st.pc_page != 0 || !HELPER_ON() || !helper.has_evt || !helper.join) return;
-    if (!console_quiet) { printf("HELPER join\n"); fflush(stdout); } p_join_until = NOW() + 3 * SEC; LOG("join sent to the Mac"); pc_refresh();
+    if (!HELPER_ON()) return;
+    if (st.pc_page == 0) { if (!helper.has_evt || !helper.join) return; if (!console_quiet) { printf("HELPER join\n"); fflush(stdout); } p_join_until = NOW() + 3 * SEC; LOG("join sent to the Mac"); }
+    else { if (!console_quiet) { printf("HELPER monitor\n"); fflush(stdout); } snprintf(p_note, sizeof p_note, "Opening Activity Monitor"); p_note_until = NOW() + 2 * SEC; }
+    pc_refresh();
 }
-static bool pc_page(int d) { int p = st.pc_page + d; if (p < 0 || p > 1 || !HELPER_ON()) return false; st.pc_page = p; return true; }
-static bool pc_tap(int x, int y) { if (st.pc_page != 0 || !in(x, y, 240, 326, 64)) return false; pc_press(); return true; }
+static bool pc_page(int d) { int p = st.pc_page + d; if (p < 0 || p >= pc_pages() || !HELPER_ON()) return false; st.pc_page = p; return true; }
+static bool pc_tap(int x, int y) {
+    if (st.pc_page == 0) { if (!in(x, y, 240, 326, 64)) return false; pc_press(); return true; }
+    if (st.pc_page == 1) {   // a number on the overview opens its live view
+        int i = (x > 240) + 2 * (y > 244), k[4], n = pc_stats(k); for (int j = 0; j < n; j++) if (k[j] == i) { st.pc_page = 2 + j; pc_refresh(); return true; }
+    }
+    return false;
+}
 
 // ---- App dial: one profile per kind of app, swipe between its tools
 typedef enum { T_SCROLL, T_ZOOM, T_TABS, T_UNDO, T_BRUSH, T_FRAMES } tool_t;

@@ -32,8 +32,8 @@ Custom firmware for the Elecrow CrowPanel 2.1" ESP32-S3 rotary display: 480 × 4
 | <img src="docs/images/home.png" width="240"><br>**Home**: turn to pick a screen | <img src="docs/images/clock-digital.png" width="240"><br>**Digital clock**: with the next rain | <img src="docs/images/clock-round.png" width="240"><br>**Round clock**: rain drawn on the dial |
 | <img src="docs/images/weather-now.png" width="240"><br>**Weather now**: the one fact that matters first | <img src="docs/images/weather-hours.png" width="240"><br>**Next 12 hours**: temperature curve and rain bars | <img src="docs/images/weather-days.png" width="240"><br>**Next days**: ranges on one shared scale |
 | <img src="docs/images/timer.png" width="240"><br>**Timer**: turn to set, press to start | <img src="docs/images/call.png" width="240"><br>**Call**: Teams mic, camera, hand, leave | <img src="docs/images/dial.png" width="240"><br>**App dial**: scroll, zoom, tabs, undo |
-| <img src="docs/images/pc-meeting.png" width="240"><br>**Next meeting**: press to join | <img src="docs/images/pc-stats.png" width="240"><br>**This Mac**: CPU, memory, battery | <img src="docs/images/smart.png" width="240"><br>**Smart home**: lights, switches, scenes |
-|  <img src="docs/images/doorbell.png" width="240"><br>**Doorbell**: wakes and shows who is there | <img src="docs/images/sleep.png" width="240"><br>**Sleep**: dim, off and night hours | |
+| <img src="docs/images/pc-meeting.png" width="240"><br>**Next meeting**: press to join | <img src="docs/images/pc-stats.png" width="240"><br>**This Mac**: CPU, memory, battery, network | <img src="docs/images/smart.png" width="240"><br>**Smart home**: lights, switches, scenes |
+|  <img src="docs/images/doorbell.png" width="240"><br>**Doorbell**: wakes and shows who is there | <img src="docs/images/sleep.png" width="240"><br>**Sleep**: dim, off and night hours | <img src="docs/images/pc-live.png" width="240"><br>**Live view**: the last two minutes behind the number |
 
 ## Controls
 
