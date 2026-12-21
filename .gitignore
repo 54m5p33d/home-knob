@@ -1,0 +1,19 @@
+# ESP-IDF build output and generated config
+build/
+sdkconfig
+sdkconfig.old
+managed_components/
+*.log
+# Firmware images and flash dumps (may contain Wi-Fi details and tokens)
+*.bin
+*.elf
+*.map
+# Local tools and editors
+.venv/
+node_modules/
+__pycache__/
+.DS_Store
+.vscode/
+.idea/
+# Screenshots taken with the test tool
+shots/

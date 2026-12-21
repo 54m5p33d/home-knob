@@ -1,0 +1,68 @@
+#include <stdio.h>
+#include <string.h>
+#include <stdlib.h>
+#include <time.h>
+#include <sys/time.h>
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "esp_heap_caps.h"
+#include "esp_timer.h"
+#include "esp_log.h"
+#include "driver/usb_serial_jtag.h"
+#include "driver/usb_serial_jtag_vfs.h"
+#include "knob.h"
+volatile bool shot_request; volatile bool console_quiet; volatile int open_request = -1; static volatile bool prog_request;
+static void fake_touch(int x0, int y0, int x1, int y1, int ms) {
+    finger_simulated = true; finger.x = x0; finger.y = y0; finger.on = true; input_push((ev_t){EV_TOUCH, 1, x0, y0});
+    int n = ms / 10; for (int i = 1; i <= n; i++) { vTaskDelay(pdMS_TO_TICKS(10)); finger.x = x0 + (x1 - x0) * i / n; finger.y = y0 + (y1 - y0) * i / n; finger.on = true; }
+    finger.on = false; input_push((ev_t){EV_TOUCH, 0, x1, y1}); finger_simulated = false;
+}
+static void run(char *s) {
+    int a = 0, b = 0, c = 0, d = 0, e = 0; char tz[48];
+    if (sscanf(s, "time %d %47s", &a, tz) == 2) { setenv("TZ", tz, 1); tzset(); struct timeval v = {.tv_sec = a}; settimeofday(&v, NULL); LOG("time set"); }
+    else if (sscanf(s, "turn %d", &a) == 1) input_push((ev_t){EV_TURN, a});
+    else if (sscanf(s, "pturn %d", &a) == 1) {   // press, turn a clicks, release
+        input_push((ev_t){EV_DOWN}); for (int i = 0; i < abs(a) && i < 20; i++) { vTaskDelay(pdMS_TO_TICKS(60)); input_push((ev_t){EV_PTURN, a > 0 ? 1 : -1, i == 0}); }
+        vTaskDelay(pdMS_TO_TICKS(60)); input_push((ev_t){EV_UP});
+    }
+    else if (sscanf(s, "solo %d", &a) == 1) solo_until = esp_timer_get_time() + a * 1000000LL;
+    else if (!strcmp(s, "click")) input_push((ev_t){EV_CLICK});
+    else if (!strcmp(s, "hold")) input_push((ev_t){EV_HOLD});
+    else if (!strcmp(s, "ring")) ha_ring_test();   // tests: a doorbell press
+    else if (sscanf(s, "drag %d %d %d %d %d", &a, &b, &c, &d, &e) == 5) fake_touch(a, b, c, d, e);
+    else if (sscanf(s, "tap %d %d", &a, &b) == 2) fake_touch(a, b, a, b, 60);
+    else if (!strcmp(s, "shot")) shot_request = true;
+    else if (sscanf(s, "open %d", &a) == 1) open_request = a;
+    else if (!strcmp(s, "prog")) prog_request = true;
+    else if (sscanf(s, "key %d %d", &a, &b) == 2) usb_key(a, b);
+    else if (sscanf(s, "media %d", &a) == 1) usb_media(a);
+}
+static int out(const uint8_t *b, size_t n);
+static void shot(void) {
+    static uint16_t *pic; if (!pic) pic = heap_caps_malloc(W * H * 2, MALLOC_CAP_SPIRAM);
+    if (!pic) return;
+    for (int y = 0; y < H; y++) display_read_line(y, pic + y * W);   // freeze first, then send
+    console_quiet = true; esp_log_level_set("*", ESP_LOG_NONE); printf("SHOT\n"); fflush(stdout); vTaskDelay(pdMS_TO_TICKS(20));
+    for (int y = 0; y < H; y++) { if (out((uint8_t *)(pic + y * W), W * 2) < W * 2) break; }
+    console_quiet = false; esp_log_level_set("*", ESP_LOG_WARN);
+}
+static char line[96]; static int len;
+void console_feed(const uint8_t *b, size_t n) {
+    for (size_t i = 0; i < n; i++) { char ch = b[i]; if (ch == '\n') { line[len] = 0; len = 0; run(line); } else if (len < 95 && ch != '\r') line[len++] = ch; }
+}
+static bool jtag;
+static int out(const uint8_t *b, size_t n) { if (!jtag) return usb_console_write(b, n); size_t d = 0; while (d < n) { int k = usb_serial_jtag_write_bytes(b + d, n - d, pdMS_TO_TICKS(200)); if (k <= 0) return d; d += k; } return d; }
+static void task(void *arg) {
+    uint8_t ch;
+    for (;;) {
+        if (shot_request) { shot_request = false; shot(); }
+        if (prog_request) usb_programming_restart();
+        if (jtag) { if (usb_serial_jtag_read_bytes(&ch, 1, pdMS_TO_TICKS(20)) == 1) console_feed(&ch, 1); }
+        else vTaskDelay(pdMS_TO_TICKS(20));
+    }
+}
+void console_start(bool usb_serial_jtag) {
+    jtag = usb_serial_jtag;
+    if (jtag) { usb_serial_jtag_driver_config_t c = {.rx_buffer_size = 512, .tx_buffer_size = 4096}; usb_serial_jtag_driver_install(&c); usb_serial_jtag_vfs_use_driver(); }
+    xTaskCreatePinnedToCore(task, "console", 4096, NULL, 2, NULL, 0);
+}
