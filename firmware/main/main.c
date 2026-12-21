@@ -16,7 +16,7 @@
 #include "knob.h"
 #include "icons.h"
 
-#define VERSION "0.12"
+#define VERSION "0.13"
 #ifndef FORCE_PROGRAMMING
 #define FORCE_PROGRAMMING 0
 #endif
@@ -683,19 +683,38 @@ static int pc_stats(int *k) { int n = 0; for (int i = 0; i < 4; i++) if (i != 2 
 static int pc_pages(void) { int k[4]; return 2 + pc_stats(k); }
 static int pc_stat_of_page(void) { int k[4]; pc_stats(k); return st.pc_page >= 2 ? k[st.pc_page - 2] : -1; }
 static void netval(int kbps, char *v, size_t n, const char **unit) { if (kbps >= 1000) { snprintf(v, n, "%d", (kbps + 500) / 1000); *unit = "Mbit/s"; } else { snprintf(v, n, "%d", kbps); *unit = "kbit/s"; } }
-static void chart_draw(lv_event_t *e) {   // the stat's history as a soft filled area across the bottom of the screen
+// The stat's last two minutes as a smooth curve in its own band above the page dots: values softened over five samples,
+// drawn as a Catmull-Rom spline, with a fill that fades towards the baseline and a glowing dot for "now".
+#define CH_X0 64
+#define CH_X1 416
+#define CH_TOP 300
+#define CH_BOT 396
+static float chart_y(const float *y, int n, float f) {   // spline through the points at fractional index f
+    int i = (int)f; if (i >= n - 1) return y[n - 1]; float t = f - i;
+    float p0 = y[i > 0 ? i - 1 : 0], p1 = y[i], p2 = y[i + 1], p3 = y[i + 2 < n ? i + 2 : n - 1];
+    float v = 0.5f * (2 * p1 + (p2 - p0) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t * t + (3 * p1 - p0 - 3 * p2 + p3) * t * t * t);
+    return v < CH_TOP ? CH_TOP : v > CH_BOT ? CH_BOT : v;
+}
+static void chart_draw(lv_event_t *e) {
     int k = pc_stat_of_page(); if (k < 0 || helper.hn < 2) return; lv_layer_t *l = lv_event_get_layer(e);
-    int n = helper.hn, top = 100; const int32_t *h = helper.hist[k] + HIST - n;
-    if (k == 3) { top = 1000; for (int i = 0; i < n; i++) if (h[i] > top) top = h[i]; top = top * 5 / 4; }
-    int yy[HIST], x0 = W - (n - 1) * W / (HIST - 1);
-    for (int i = 0; i < n; i++) yy[i] = 470 - (int)((int64_t)LV_CLAMP(0, h[i], top) * 170 / top);
-    lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r); r.bg_color = C(IRIS); r.bg_opa = 46;
-    for (int x = x0; x < W; x += 3) {
-        float f = (x - x0) * (HIST - 1) / (float)W; int i = (int)f; if (i >= n - 1) i = n - 2; float t = f - i; int y = yy[i] + (int)((yy[i + 1] - yy[i]) * t);
-        lv_area_t a = {x, y, x + 2, H - 1}; lv_draw_rect(l, &r, &a);
+    int n = helper.hn; const int32_t *h = helper.hist[k] + HIST - n; float top = 100, y[HIST];
+    if (k == 3) { top = 1000; for (int i = 0; i < n; i++) if (h[i] > top) top = h[i]; top *= 1.25f; }
+    for (int i = 0; i < n; i++) {   // soften: 1-4-6-4-1 over neighbours, ends clamped
+        static const int w[5] = {1, 4, 6, 4, 1}; float sum = 0;
+        for (int j = -2; j <= 2; j++) { int q = i + j < 0 ? 0 : i + j >= n ? n - 1 : i + j; sum += w[j + 2] * (float)LV_CLAMP(0, h[q], (int32_t)top); }
+        y[i] = CH_BOT - (sum / 16) * (CH_BOT - CH_TOP) / top;
     }
+    float step = (CH_X1 - CH_X0) / (float)(HIST - 1); int xs = (int)(CH_X1 - (n - 1) * step);
+    lv_draw_line_dsc_t base; lv_draw_line_dsc_init(&base); base.color = C(HAIR); base.width = 1; base.p1.x = CH_X0; base.p2.x = CH_X1; base.p1.y = base.p2.y = CH_BOT + 1; lv_draw_line(l, &base);
+    lv_draw_rect_dsc_t r; lv_draw_rect_dsc_init(&r); r.bg_opa = 255; r.bg_grad.dir = LV_GRAD_DIR_VER; r.bg_grad.stops_count = 2;
+    r.bg_grad.stops[0] = (lv_grad_stop_t){.color = C(IRIS), .opa = 90, .frac = 0}; r.bg_grad.stops[1] = (lv_grad_stop_t){.color = C(IRIS), .opa = 0, .frac = 255};
+    for (int x = xs; x < CH_X1; x += 2) { int yy = (int)chart_y(y, n, (x - xs) / step); if (yy < CH_BOT) { lv_area_t a = {x, yy, x + 1, CH_BOT}; lv_draw_rect(l, &r, &a); } }
     lv_draw_line_dsc_t d; lv_draw_line_dsc_init(&d); d.color = C(IRIS); d.width = 3; d.round_start = d.round_end = 1;
-    for (int i = 0; i + 1 < n; i++) { d.p1.x = x0 + i * W / (HIST - 1); d.p1.y = yy[i]; d.p2.x = x0 + (i + 1) * W / (HIST - 1); d.p2.y = yy[i + 1]; lv_draw_line(l, &d); }
+    float px = xs, py = chart_y(y, n, 0);
+    for (int x = xs + 3; x <= CH_X1; x += 3) { float qy = chart_y(y, n, (x - xs) / step); d.p1.x = px; d.p1.y = py; d.p2.x = x; d.p2.y = qy; lv_draw_line(l, &d); px = x; py = qy; }
+    lv_draw_rect_dsc_t g; lv_draw_rect_dsc_init(&g); g.radius = LV_RADIUS_CIRCLE; g.bg_color = C(IRIS); int cy = (int)y[n - 1];
+    g.bg_opa = 50; lv_area_t ga = {CH_X1 - 11, cy - 11, CH_X1 + 11, cy + 11}; lv_draw_rect(l, &g, &ga);
+    g.bg_opa = 255; lv_area_t da = {CH_X1 - 5, cy - 5, CH_X1 + 5, cy + 5}; lv_draw_rect(l, &g, &da);
 }
 static void pc_build(lv_obj_t *s) {
     lv_obj_set_style_bg_color(s, C(BG), 0); for (int i = 0; i < 3; i++) p_pg[i] = group(s);
@@ -738,7 +757,7 @@ static void pc_refresh(void) {
             tnum_color(p_ov[i], (i < 2 && v[i] >= 85) || (i == 2 && v[i] >= 0 && v[i] <= 15) ? EMBER : i == st.pc_stat ? IRIS : 0xFFFFFF);
         }
     } else {
-        static uint32_t drawn; if (drawn != helper.stat_seq) { drawn = helper.stat_seq; lv_obj_invalidate(p_chart); }
+        static uint32_t drawn; static int drawn_k = -1; if (drawn != helper.stat_seq || drawn_k != k) { drawn = helper.stat_seq; drawn_k = k; lv_obj_invalidate(p_chart); }   // new data, or another stat
         st.pc_stat = k; put(p_name, NOW() < p_note_until ? p_note : st_name[k]);
         if (k == 3) { netval(helper.down, b, sizeof b, &unit); tnum_set(p_big, b); char u[48], up[16]; const char *uu; netval(helper.up, up, sizeof up, &uu); snprintf(u, sizeof u, "%s down  ·  %s %s up", unit, up, uu); put(p_unit, u); }
         else { snprintf(b, sizeof b, "%d", (int)helper.hist[k][HIST - 1]); tnum_set(p_big, b); put(p_unit, k == 2 ? "percent charged" : "percent"); }
