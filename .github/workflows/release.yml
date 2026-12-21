@@ -1,0 +1,95 @@
+# Builds the firmware, the Mac helper and the Windows helper on GitHub, and attaches them to a release.
+# Runs when a version tag (v1.0, v1.1, ...) is pushed, or by hand for an existing tag (Actions tab, "Run workflow").
+# The smoke test needs the real knob, so it runs locally (tools/flash.sh) before tagging.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and release, for example v1.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  firmware:
+    runs-on: ubuntu-latest
+    container: espressif/idf:v5.5.7
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TAG }}" }
+      - name: Build
+        shell: bash
+        run: |
+          . $IDF_PATH/export.sh
+          cd firmware
+          idf.py build
+          idf.py merge-bin -o merged.bin
+          V="${TAG#v}"; mkdir -p ../out
+          cp build/desk_knob.bin "../out/home-knob-$V-update.bin"
+          cp build/merged.bin "../out/home-knob-$V-full.bin"
+      - uses: actions/upload-artifact@v4
+        with: { name: firmware, path: out/ }
+
+  mac:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TAG }}" }
+      - name: Build (universal, Intel and Apple Silicon)
+        run: |
+          helper/build.sh
+          V="${TAG#v}"; mkdir -p out
+          ditto -c -k --keepParent "helper/build/Knob Helper.app" "out/Knob-Helper-$V-mac.zip"
+      - uses: actions/upload-artifact@v4
+        with: { name: mac, path: out/ }
+
+  windows:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TAG }}" }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: helper-win/go.mod, cache-dependency-path: helper-win/go.sum }
+      - name: Build (x64 and ARM)
+        run: |
+          helper-win/build.sh
+          V="${TAG#v}"; mkdir -p out
+          cp helper-win/build/KnobHelper-x64.exe "out/Knob-Helper-$V-windows-x64.exe"
+          cp helper-win/build/KnobHelper-arm64.exe "out/Knob-Helper-$V-windows-arm64.exe"
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: out/ }
+
+  release:
+    needs: [firmware, mac, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ env.TAG }}" }
+      - uses: actions/download-artifact@v4
+        with: { path: dist, merge-multiple: true }
+      - name: Checksums and notes
+        run: |
+          cd dist && sha256sum * > SHA256SUMS.txt && cd ..
+          V="${TAG#v}"
+          # the CHANGELOG section for this version (from "# home-knob X" to the next "# home-knob"), or the whole file
+          awk -v v="$V" '/^# home-knob /{p = ($3 == v)} p' CHANGELOG.md > notes.md
+          [ -s notes.md ] || cp CHANGELOG.md notes.md
+          sed -i '1{/^# home-knob/d}' notes.md
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" dist/* --title "home-knob ${TAG#v}" --notes-file notes.md --latest
+          fi
