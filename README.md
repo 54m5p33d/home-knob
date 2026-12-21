@@ -69,6 +69,16 @@ Open `helper/build/Knob Helper.app`. It offers to move itself into the Applicati
 3. On the knob, open **Settings → Wi-Fi** and scan the QR code with your phone to join the knob's setup network and pick your Wi-Fi.
 4. Open **Settings → Settings page** for an address and a code. Use the page to set weather location, time zone, which screens appear, sleep times, Spotify and Home Assistant.
 
+## Knob Helper for Windows (optional)
+
+A tray app in [`helper-win/`](helper-win/). It's a single program with nothing to install first and no administrator rights needed. Build it with [Go](https://go.dev) from any computer:
+
+```bash
+helper-win/build.sh
+```
+
+Copy `KnobHelper-x64.exe` (or `-arm64` for ARM laptops) to the PC and run it. It offers to install itself for your user only, in `%LOCALAPPDATA%\Programs\Knob Helper`, and to start when you sign in. It sends CPU, memory, battery and network, and the app in front (so the App dial switches profile by itself). **Knob settings…** in its tray menu opens the knob's settings page, already unlocked. Work computers may block unsigned programs: ask your IT team first.
+
 ## Architecture
 
 ```
@@ -82,6 +92,7 @@ firmware/main/
   ha.c       Home Assistant over its websocket API, doorbell pictures
   web.html   the settings page, served by the knob
 helper/      Knob Helper, the optional Mac menu-bar app (Swift)
+helper-win/  Knob Helper for Windows, a tray app (Go)
 tools/       flashing script, screenshot and test tool, icon generator
 ```
 

@@ -19,3 +19,4 @@ __pycache__/
 shots/
 /helper/build/
 tools/smoke-ref/
+/helper-win/build/

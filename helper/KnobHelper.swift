@@ -7,6 +7,7 @@ import IOKit
 import IOKit.serial
 import IOKit.ps
 import ServiceManagement
+import WebKit
 
 // ---- the knob's serial port (USB vendor 0x303A, product 0x4005)
 final class Port {
@@ -151,15 +152,56 @@ func profile(for bundle: String) -> Int? {
     return nil
 }
 
+// ---- the knob's settings page in a window of its own (WebKit, as in Safari)
+final class SettingsWindow: NSObject, WKNavigationDelegate, WKUIDelegate, NSWindowDelegate {
+    var window: NSWindow?
+    var web: WKWebView?
+    func show(_ url: URL) {
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1040, height: 760), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Knob Settings"; w.titlebarAppearsTransparent = true; w.appearance = NSAppearance(named: .darkAqua); w.backgroundColor = .black
+            w.minSize = NSSize(width: 420, height: 560); w.isReleasedWhenClosed = false; w.delegate = self; w.center(); w.setFrameAutosaveName("KnobSettings")
+            let cfg = WKWebViewConfiguration(); cfg.websiteDataStore = .nonPersistent()   // nothing from the page is kept on disk
+            let v = WKWebView(frame: w.contentView!.bounds, configuration: cfg); v.autoresizingMask = [.width, .height]; v.navigationDelegate = self; v.uiDelegate = self
+            v.setValue(false, forKey: "drawsBackground"); w.contentView?.addSubview(v); window = w; web = v
+        }
+        web?.load(URLRequest(url: url))
+        NSApp.setActivationPolicy(.regular)   // a Dock icon while the window is open, like any app
+        window?.makeKeyAndOrderFront(nil); NSApp.activate(ignoringOtherApps: true)
+    }
+    func windowWillClose(_ n: Notification) { web?.load(URLRequest(url: URL(string: "about:blank")!)); NSApp.setActivationPolicy(.accessory) }
+    // links to other sites (Spotify, Home Assistant help) open in the normal browser
+    func webView(_ v: WKWebView, decidePolicyFor a: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
+        if let u = a.request.url, let host = u.host, host != v.url?.host, a.navigationType == .linkActivated || a.targetFrame == nil { NSWorkspace.shared.open(u); decisionHandler(.cancel); return }
+        decisionHandler(.allow)
+    }
+    func webView(_ v: WKWebView, createWebViewWith c: WKWebViewConfiguration, for a: WKNavigationAction, windowFeatures: WKWindowFeatures) -> WKWebView? {
+        if let u = a.request.url { NSWorkspace.shared.open(u) }; return nil
+    }
+    func webView(_ v: WKWebView, runOpenPanelWith p: WKOpenPanelParameters, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping ([URL]?) -> Void) {   // firmware upload
+        let o = NSOpenPanel(); o.canChooseFiles = true; o.allowsMultipleSelection = p.allowsMultipleSelection
+        o.beginSheetModal(for: window!) { completionHandler($0 == .OK ? o.urls : nil) }
+    }
+    func webView(_ v: WKWebView, runJavaScriptAlertPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping () -> Void) {
+        let a = NSAlert(); a.messageText = m; a.beginSheetModal(for: window!) { _ in completionHandler() }
+    }
+    func webView(_ v: WKWebView, runJavaScriptConfirmPanelWithMessage m: String, initiatedByFrame f: WKFrameInfo, completionHandler: @escaping (Bool) -> Void) {
+        let a = NSAlert(); a.messageText = m; a.addButton(withTitle: "OK"); a.addButton(withTitle: "Cancel"); a.beginSheetModal(for: window!) { completionHandler($0 == .alertFirstButtonReturn) }
+    }
+    func webView(_ v: WKWebView, didFailProvisionalNavigation n: WKNavigation!, withError e: Error) {
+        v.loadHTMLString("<body style='background:#000;color:#aaa;font:15px system-ui;display:grid;place-items:center;height:90vh'><p>Could not reach the knob: \(e.localizedDescription)</p></body>", baseURL: nil)
+    }
+}
+
 // ---- the app
 final class Helper: NSObject, NSApplicationDelegate {
-    let port = Port(), stats = Stats(), cal = Meetings()
+    let port = Port(), stats = Stats(), cal = Meetings(), settings = SettingsWindow()
     var item: NSStatusItem!
     var statusLine = NSMenuItem(title: "Looking for the knob…", action: nil, keyEquivalent: "")
     var eventLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
     var lastEvent = ""
     let loginItem = NSMenuItem(title: "Start at login", action: nil, keyEquivalent: "")
-    var settingsAsked: Date?
+    var settingsAsked: Date?, inBrowser = false
 
     func applicationDidFinishLaunching(_ n: Notification) {
         if offerMove() { return }
@@ -168,7 +210,8 @@ final class Helper: NSObject, NSApplicationDelegate {
         let m = NSMenu()
         m.addItem(statusLine); m.addItem(eventLine)
         m.addItem(.separator())
-        m.addItem(NSMenuItem(title: "Open knob settings…", action: #selector(openSettings), keyEquivalent: ","))
+        m.addItem(NSMenuItem(title: "Knob settings…", action: #selector(openSettings), keyEquivalent: ","))
+        let alt = NSMenuItem(title: "Knob settings in browser…", action: #selector(openSettingsInBrowser), keyEquivalent: ","); alt.keyEquivalentModifierMask = [.command, .option]; alt.isAlternate = true; m.addItem(alt)
         m.addItem(.separator())
         if #available(macOS 13.0, *) { loginItem.target = self; loginItem.action = #selector(toggleLogin); m.addItem(loginItem); updateLoginItem() }
         m.addItem(NSMenuItem(title: "Allow calendar access…", action: #selector(askCalendar), keyEquivalent: ""))
@@ -206,7 +249,9 @@ final class Helper: NSObject, NSApplicationDelegate {
         if line.hasPrefix("HELPER web ") {   // the knob turned its settings page on; the code is in the part of the address browsers never send
             let rest = String(line.dropFirst(11))
             if rest == "offline" { alert("The knob is not on Wi-Fi", "Set up Wi-Fi on the knob first: Settings, Wi-Fi.") }
-            else if let u = URL(string: rest), settingsAsked.map({ Date().timeIntervalSince($0) < 20 }) == true { settingsAsked = nil; NSWorkspace.shared.open(u) }
+            else if let u = URL(string: rest), let asked = settingsAsked, Date().timeIntervalSince(asked) < 20 {
+                settingsAsked = nil; if inBrowser { NSWorkspace.shared.open(u) } else { settings.show(u) }
+            }
         }
         if line == "HELPER monitor" { NSWorkspace.shared.open(URL(fileURLWithPath: "/System/Applications/Utilities/Activity Monitor.app")) }
     }
@@ -225,8 +270,9 @@ final class Helper: NSObject, NSApplicationDelegate {
     }
     @objc func openSettings() {
         guard port.isOpen else { alert("The knob is not connected", "Plug the knob into this Mac with its USB cable."); return }
-        settingsAsked = Date(); port.send("web open")
+        inBrowser = false; settingsAsked = Date(); port.send("web open")
     }
+    @objc func openSettingsInBrowser() { guard port.isOpen else { openSettings(); return }; inBrowser = true; settingsAsked = Date(); port.send("web open") }
     func alert(_ title: String, _ text: String) {
         NSApp.activate(ignoringOtherApps: true); let a = NSAlert(); a.messageText = title; a.informativeText = text; a.runModal()
     }
